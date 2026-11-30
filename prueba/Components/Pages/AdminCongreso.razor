@@ -1,0 +1,160 @@
+﻿@page "/admin/congreso"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Web
+@using prueba.Data
+@using prueba.Services
+@attribute [Authorize(Roles = "administrador")]
+@inject ICongresoService CongresoSvc
+@inject IPonenciasCrudService PonenciasSvc
+
+<h3>Datos del congreso</h3>
+
+@if (_error != null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+@if (_mensaje != null)
+{
+    <div class="alert alert-success">@_mensaje</div>
+}
+
+@if (!_cargado)
+{
+    <p>Cargando...</p>
+}
+else
+{
+    <EditForm Model="_datos" OnValidSubmit="GuardarDatos" class="card card-body mb-4">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <div class="mb-2">
+            <label class="form-label">Título del congreso</label>
+            <InputText class="form-control" @bind-Value="_datos.Titulo" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Sede</label>
+            <InputText class="form-control" @bind-Value="_datos.Sede" />
+        </div>
+        <div class="row mb-3">
+            <div class="col-md-6">
+                <label class="form-label">Fecha de inicio</label>
+                <InputDate class="form-control" @bind-Value="_datos.FechaInicio" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Fecha de fin</label>
+                <InputDate class="form-control" @bind-Value="_datos.FechaFin" />
+            </div>
+        </div>
+        <div><button class="btn btn-primary" type="submit">Guardar datos</button></div>
+    </EditForm>
+
+    <div class="card card-body">
+        <h5>Categorías / áreas temáticas</h5>
+        <p class="text-muted">
+            Son las opciones que verán los ponentes al registrar una ponencia.
+            Una categoría con ponencias registradas no se puede quitar.
+        </p>
+
+        <div class="input-group mb-3">
+            <input class="form-control" placeholder="Nueva categoría" maxlength="80"
+                   @bind="_nueva" @bind:event="oninput" @onkeydown="Tecla" />
+            <button class="btn btn-primary" type="button" @onclick="AgregarCategoria">Agregar</button>
+        </div>
+
+        @if (!_categorias.Any())
+        {
+            <p class="mb-0">Aún no hay categorías.</p>
+        }
+        else
+        {
+            <ul class="list-group">
+                @foreach (var c in _categorias)
+                {
+                    var usos = Uso(c);
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        <span>@c</span>
+                        <span>
+                            <span class="badge bg-secondary me-2">@usos ponencia(s)</span>
+                            <button class="btn btn-sm btn-outline-danger" disabled="@(usos > 0)"
+                                    @onclick="() => Quitar(c)">
+                                Quitar
+                            </button>
+                        </span>
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+}
+
+@code {
+    Congreso _datos = new();
+    List<string> _categorias = new();
+    List<Ponencia> _ponencias = new();
+    string _nueva = "";
+    bool _cargado;
+    string? _error, _mensaje;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _datos = await CongresoSvc.GetAsync();
+            _categorias = _datos.Categorias;
+            _ponencias = await PonenciasSvc.GetAllAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        _cargado = true;
+    }
+
+    int Uso(string categoria) =>
+        _ponencias.Count(p => string.Equals(p.Categoria, categoria, StringComparison.OrdinalIgnoreCase));
+
+    async Task GuardarDatos()
+    {
+        _error = null; _mensaje = null;
+        try
+        {
+            await CongresoSvc.GuardarDatosAsync(_datos.Titulo, _datos.Sede, _datos.FechaInicio, _datos.FechaFin);
+            _mensaje = "Datos del congreso guardados.";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    async Task Tecla(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await AgregarCategoria();
+    }
+
+    async Task AgregarCategoria()
+    {
+        _error = null; _mensaje = null;
+        try
+        {
+            await CongresoSvc.AgregarCategoriaAsync(_nueva);
+            _nueva = "";
+            _categorias = (await CongresoSvc.GetAsync()).Categorias;
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    async Task Quitar(string categoria)
+    {
+        _error = null; _mensaje = null;
+        try
+        {
+            _ponencias = await PonenciasSvc.GetAllAsync();   
+            if (Uso(categoria) > 0)
+            {
+                _error = "No se puede quitar: hay ponencias con esta categoría.";
+                return;
+            }
+            await CongresoSvc.QuitarCategoriaAsync(categoria);
+            _categorias = (await CongresoSvc.GetAsync()).Categorias;
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+}

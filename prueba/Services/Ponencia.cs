@@ -45,6 +45,7 @@ public class Ponencia
     public string Resumen { get; set; } = "";
 
     [JsonProperty("categoria")]
+    [Required(ErrorMessage = "Selecciona una categoría")]
     public string Categoria { get; set; } = "";
 
     [JsonProperty("archivo_pdf_url")]

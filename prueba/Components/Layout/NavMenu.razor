@@ -1,6 +1,6 @@
 ﻿<div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
-        <a class="navbar-brand" href="">prueba</a>
+        <a class="navbar-brand" href="">@(string.IsNullOrWhiteSpace(_tituloCongreso) ? "Congreso" : _tituloCongreso)</a>
     </div>
 </div>
 
@@ -35,6 +35,9 @@
                         <div class="nav-item px-3">
                             <NavLink class="nav-link" href="admin/ponencias">Admin: revisar ponencias</NavLink>
                         </div>
+                        <div class="nav-item px-3">
+                            <NavLink class="nav-link" href="admin/congreso">Congreso</NavLink>
+                        </div>
                     </AuthorizeView>
                 }
                 else
@@ -58,12 +61,16 @@
 
 @code {
     [Inject] private prueba.Services.IParticipantesCrudService ParticipantesSvc { get; set; } = default!;
+    [Inject] private prueba.Services.ICongresoService CongresoSvc { get; set; } = default!;
     [Inject] private AuthenticationStateProvider AuthenticationStateProvider { get; set; } = default!;
 
     private bool _datosGuardados;
+    private string _tituloCongreso = "";                                                        
 
     protected override async Task OnInitializedAsync()
     {
+        try { _tituloCongreso = (await CongresoSvc.GetAsync()).Titulo; } catch { }            
+
         var estado = await AuthenticationStateProvider.GetAuthenticationStateAsync();
         if (estado.User.Identity?.IsAuthenticated != true || estado.User.IsInRole("administrador"))
         {

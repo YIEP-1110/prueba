@@ -80,6 +80,7 @@ builder.Services.AddScoped<IPdfStorageService, LocalPdfStorageService>();
 builder.Services.AddScoped<IPonenteActualService, PonenteActualService>();  
 builder.Services.AddSingleton<IActividadesService, ActividadesService>();
 builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddScoped<ICongresoService, CongresoService>();
 
 var app = builder.Build();
 

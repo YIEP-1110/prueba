@@ -20,9 +20,11 @@ public interface IPonenciasCrudService
 public class PonenciasCrudService : IPonenciasCrudService
 {
     private readonly Container _container;
+    private readonly ICongresoService _congreso;
 
-    public PonenciasCrudService(CosmosClient client, IConfiguration config)
+    public PonenciasCrudService(CosmosClient client, IConfiguration config, ICongresoService congreso)
     {
+        _congreso = congreso;
         var db = config["ConnectionStrings2:CosmosDb_Database"];
         var cont = config["ConnectionStrings2:CosmosDb_Container_Ponencias"];
         _container = client.GetContainer(db, cont);
@@ -54,11 +56,22 @@ public class PonenciasCrudService : IPonenciasCrudService
             return null;
         }
     }
+    private async Task ValidarCategoriaAsync(string? categoria, string? actual = null)
+    {
+        if (string.IsNullOrWhiteSpace(categoria))
+            throw new InvalidOperationException("Selecciona una categoría.");
+        if (actual != null && string.Equals(actual, categoria, StringComparison.OrdinalIgnoreCase))
+            return;
 
+        var c = await _congreso.GetAsync();
+        if (!c.Categorias.Any(x => string.Equals(x, categoria, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("La categoría no está entre las definidas para el congreso.");
+    }
     public async Task RegistrarAsync(Ponencia p)
     {
         if (string.IsNullOrWhiteSpace(p.IdPonente))
             throw new InvalidOperationException("La ponencia debe pertenecer a un ponente.");
+        await ValidarCategoriaAsync(p.Categoria);
 
         p.Estado = EstadoPonencia.Recibida;
         p.Observaciones = "";
@@ -75,8 +88,9 @@ public class PonenciasCrudService : IPonenciasCrudService
         if (actual.Estado != EstadoPonencia.Recibida)
             throw new InvalidOperationException(
                 $"La ponencia ya fue {actual.Estado}; solo se puede editar mientras esté 'recibida'.");
+        
+        await ValidarCategoriaAsync(p.Categoria, actual.Categoria);
 
-        // Solo campos editables por el ponente; el estado se conserva.
         actual.Titulo = p.Titulo;
         actual.Resumen = p.Resumen;
         actual.Categoria = p.Categoria;
