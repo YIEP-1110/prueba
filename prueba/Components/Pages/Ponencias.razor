@@ -8,6 +8,8 @@
 @inject IPonenteActualService PonenteActualSvc
 @inject IPdfStorageService Pdfs
 @inject ICongresoService CongresoSvc
+@inject IPagosService PagosSvc
+@inject IProgramaService ProgramaSvc
 
 <h3>Registrar ponencia</h3>
 
@@ -24,6 +26,17 @@
 {
     <div class="alert alert-success">
         @_mensaje <a href="/mis-ponencias">Consultar estado de mis ponencias</a>
+    </div>
+}
+
+@if (_cargado && !_pagado && _lista.Any(x => x.Estado == EstadoPonencia.Aceptada))
+{
+    <div class="alert alert-success d-flex justify-content-between align-items-center">
+        <span>
+            <strong>¡Tu ponencia fue aceptada!</strong>
+            Realiza tu pago para asegurar tu lugar y recibir tu hora y sede.
+        </span>
+        <a class="btn btn-success ms-3" href="/mi-pago">Pagar ahora</a>
     </div>
 }
 
@@ -58,13 +71,38 @@ else if (_cargado)
     </div>
     <div class="mb-2">
         <label class="form-label">Categoría / área temática</label>
-        <InputSelect class="form-select" @bind-Value="_model.Categoria">
+        <InputSelect class="form-select" @bind-Value="_model.Categoria" @bind-Value:after="CargarLugares">
             <option value="">-- Selecciona --</option>
             @foreach (var c in CategoriasOpciones)
             {
                 <option value="@c">@c</option>
             }
         </InputSelect>
+
+        @if (_lugares is not null && !string.IsNullOrWhiteSpace(_model.Categoria))
+        {
+            if (_lugares.Capacidad <= 0)
+            {
+                <small class="text-muted">El horario de esta categoría aún está por definir.</small>
+            }
+            else
+            {
+                <div class="alert @(_lugares.Disponibles > 0 ? "alert-info" : "alert-danger") py-2 mt-2 mb-0">
+                    Lugares disponibles: <strong>@_lugares.Disponibles</strong> de @_lugares.Capacidad.
+                    @if (_pagado)
+                    {
+                        <span>Tu hora y sede se asignan automáticamente.</span>
+                    }
+                    else
+                    {
+                        <span>
+                            Tu lugar se asegura, y recibes tu hora y sede, cuando tu pago queda confirmado.
+                            <a href="/mi-pago">Ir a Mi pago</a>
+                        </span>
+                    }
+                </div>
+            }
+        }
     </div>
     <div class="mb-3">
         <label class="form-label">Archivo PDF (máx. 10 MB)</label>
@@ -82,9 +120,10 @@ else if (_cargado)
 </EditForm>
 
 <h5>Mis ponencias registradas</h5>
+<p><a href="/mi-presentacion">Ver mi hora y sede</a></p>
 <table class="table table-striped">
     <thead>
-        <tr><th>Título</th><th>Categoría</th><th>Estado</th><th>PDF</th><th></th></tr>
+        <tr><th>Título</th><th>Categoría</th><th>Sede y horario</th><th>Estado</th><th>PDF</th><th></th></tr>
     </thead>
     <tbody>
         @foreach (var p in _lista)
@@ -92,6 +131,20 @@ else if (_cargado)
             <tr>
                 <td>@p.Titulo</td>
                 <td>@p.Categoria</td>
+                <td>
+                    @if (p.SlotIndex.HasValue)
+                    {
+                        <span>@p.SedeAsignada<br />@p.FechaPresentacion?.ToString("dd/MM/yyyy") · @p.HoraInicio - @p.HoraFin</span>
+                    }
+                    else if (_pagado)
+                    {
+                        <small class="text-muted">Horario por definir</small>
+                    }
+                    else
+                    {
+                        <a href="/mi-pago">Pendiente de pago</a>
+                    }
+                </td>
                 <td><span class="badge @EstadoPonencia.Badge(p.Estado)">@EstadoPonencia.Etiqueta(p.Estado)</span></td>
                 <td>
                     @if (!string.IsNullOrEmpty(p.ArchivoPdfUrl))
@@ -120,11 +173,13 @@ else if (_cargado)
     Participante? _ponenteActual;
     Ponencia _model = new();
     IBrowserFile? _pdf;
-    bool _editando, _cargado;
+    bool _editando, _cargado, _pagado;
     string? _error, _mensaje;
 
     Congreso _congreso = new();
     List<string> _categorias = new();
+    LugaresCategoria? _lugares;
+
 
     IEnumerable<string> CategoriasOpciones =>
         string.IsNullOrWhiteSpace(_model.Categoria)
@@ -140,16 +195,24 @@ else if (_cargado)
         _ponenteActual = await PonenteActualSvc.GetAsync();
         _congreso = await CongresoSvc.GetAsync();
         _categorias = _congreso.Categorias;
+
+        _pagado = _ponenteActual is not null && await PagosSvc.TienePagoConfirmadoAsync(_ponenteActual.Id);
+
         await CargarPonencias();
         _cargado = true;
     }
 
+    async Task CargarLugares() =>
+        _lugares = string.IsNullOrWhiteSpace(_model.Categoria)
+            ? null
+            : await ProgramaSvc.LugaresAsync(_model.Categoria);
+
     async Task CargarPonencias() =>
         _lista = IdPonenteActivo is null ? new() : await PonenciasSvc.GetByPonenteAsync(IdPonenteActivo);
 
-    void Nuevo() { _model = new(); _pdf = null; _editando = false; _error = null; }
+    void Nuevo() { _model = new(); _pdf = null; _editando = false; _error = null; _lugares = null; }
 
-    void Editar(Ponencia p)
+    async Task Editar(Ponencia p)
     {
         _editando = true; _pdf = null; _error = null; _mensaje = null;
         _model = new Ponencia
@@ -162,6 +225,7 @@ else if (_cargado)
             ArchivoPdfUrl = p.ArchivoPdfUrl,
             Estado = p.Estado
         };
+        await CargarLugares();
     }
 
     void SeleccionarPdf(InputFileChangeEventArgs e) => _pdf = e.File;
@@ -184,15 +248,22 @@ else if (_cargado)
                 _model.ArchivoPdfUrl = nuevoPdf;
             }
 
-            if (_editando) await PonenciasSvc.ActualizarDatosAsync(_model);
+            var eraEdicion = _editando;
+            if (eraEdicion) await PonenciasSvc.ActualizarDatosAsync(_model);
             else await PonenciasSvc.RegistrarAsync(_model);
 
             Pdfs.Delete(anterior);
-            _mensaje = _editando
-                ? "Cambios guardados."
-                : "Ponencia registrada con estado «Recibida». Quedó pendiente de revisión del administrador.";
+
+            if (_pagado) await ProgramaSvc.SincronizarAsync();
+
             Nuevo();
             await CargarPonencias();
+
+            _mensaje = eraEdicion
+                ? "Cambios guardados."
+                : _pagado
+                    ? "Ponencia registrada. Ya tienes lugar: revisa tu hora y sede en la tabla."
+                    : "Ponencia registrada con estado «Recibida». Realiza tu pago para asegurar tu lugar y recibir tu hora y sede.";
         }
         catch (Exception ex)
         {

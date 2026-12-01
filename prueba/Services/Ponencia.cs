@@ -32,7 +32,6 @@ public class Ponencia
     [JsonProperty("id")]
     public string Id { get; set; } = Guid.NewGuid().ToString();
 
-    // Partition key del contenedor "ponencias" => /id_ponente
     [JsonProperty("id_ponente")]
     public string IdPonente { get; set; } = "";
 
@@ -62,4 +61,28 @@ public class Ponencia
 
     [JsonProperty("fecha_revision")]
     public DateTime? FechaRevision { get; set; }
+
+    [JsonProperty("slot_index")]
+    public int? SlotIndex { get; set; }
+
+    [JsonProperty("sede_asignada")]
+    public string SedeAsignada { get; set; } = "";
+
+    [JsonProperty("fecha_presentacion")]
+    public DateTime? FechaPresentacion { get; set; }
+
+    [JsonProperty("hora_inicio")]
+    public string HoraInicio { get; set; } = "";
+
+    [JsonProperty("hora_fin")]
+    public string HoraFin { get; set; } = "";
+
+    public void LimpiarHorario()
+    {
+        SlotIndex = null;
+        SedeAsignada = "";
+        FechaPresentacion = null;
+        HoraInicio = "";
+        HoraFin = "";
+    }
 }

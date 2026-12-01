@@ -1,0 +1,99 @@
+﻿@page "/admin/pagos"
+@rendermode InteractiveServer
+@using System.Globalization
+@using Microsoft.AspNetCore.Authorization
+@using prueba.Data
+@using prueba.Services
+@attribute [Authorize(Roles = "administrador")]
+@inject IPagosService PagosSvc
+@inject IParticipantesCrudService ParticipantesSvc
+@inject IProgramaService ProgramaSvc
+
+<h3>Pagos</h3>
+
+@if (_error != null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+@if (_mensaje != null)
+{
+    <div class="alert alert-success">@_mensaje</div>
+}
+
+@if (!_cargado)
+{
+    <p>Cargando...</p>
+}
+else
+{
+    <p>
+        Pagos: <strong>@_pagos.Count</strong> ·
+        Pendientes: <strong>@_pagos.Count(p => p.EstadoPago == EstadoPago.Pendiente)</strong> ·
+        Confirmados: <strong>@_pagos.Count(p => p.EstadoPago == EstadoPago.Confirmado)</strong> ·
+        Total confirmado: <strong>@Dinero(_pagos.Where(p => p.EstadoPago == EstadoPago.Confirmado).Sum(p => p.Monto))</strong>
+    </p>
+
+    <table class="table table-striped align-middle">
+        <thead>
+            <tr><th>Folio</th><th>Participante</th><th>Fecha</th><th>Método</th><th>Monto</th><th>Estado</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var p in _pagos)
+            {
+                <tr>
+                    <td>@p.Referencia</td>
+                    <td>@Nombre(p.IdParticipante)</td>
+                    <td>@p.FechaPago.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                    <td>@MetodoPago.Etiqueta(p.MetodoPago)</td>
+                    <td>@Dinero(p.Monto)</td>
+                    <td><span class="badge @EstadoPago.Badge(p.EstadoPago)">@EstadoPago.Etiqueta(p.EstadoPago)</span></td>
+                    <td>
+                        @if (p.EstadoPago == EstadoPago.Pendiente)
+                        {
+                            <button class="btn btn-sm btn-success" @onclick="() => Confirmar(p)">Confirmar</button>
+                        }
+                        <a class="btn btn-sm btn-outline-secondary" href="@p.ComprobanteUrl">Comprobante</a>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    List<Pago> _pagos = new();
+    Dictionary<string, string> _nombres = new();
+    bool _cargado;
+    string? _error, _mensaje;
+
+    static string Dinero(decimal m) => m.ToString("C2", new CultureInfo("es-MX"));
+    string Nombre(string id) => _nombres.TryGetValue(id, out var n) ? n : id;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { await Cargar(); }
+        catch (Exception ex) { _error = ex.Message; }
+        _cargado = true;
+    }
+
+    async Task Cargar()
+    {
+        _pagos = (await PagosSvc.GetAllAsync()).OrderByDescending(p => p.FechaPago).ToList();
+        _nombres = (await ParticipantesSvc.GetAllAsync())
+            .GroupBy(p => p.Id)
+            .ToDictionary(g => g.Key, g => $"{g.First().Nombre} {g.First().Apellido_paterno}");
+    }
+
+    async Task Confirmar(Pago p)
+    {
+        _error = null; _mensaje = null;
+        try
+        {
+            await PagosSvc.ConfirmarAsync(p.Id);
+            var r = await ProgramaSvc.SincronizarAsync();   
+            _mensaje = $"Pago {p.Referencia} confirmado. Horarios asignados: {r.Asignadas}.";
+            await Cargar();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+}

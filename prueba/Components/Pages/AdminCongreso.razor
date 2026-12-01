@@ -1,5 +1,6 @@
 ﻿@page "/admin/congreso"
 @rendermode InteractiveServer
+@using System.Globalization
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.AspNetCore.Components.Web
@@ -8,6 +9,8 @@
 @attribute [Authorize(Roles = "administrador")]
 @inject ICongresoService CongresoSvc
 @inject IPonenciasCrudService PonenciasSvc
+@inject IParticipantesCrudService ParticipantesSvc
+@inject IProgramaService ProgramaSvc
 
 <h3>Datos del congreso</h3>
 
@@ -26,6 +29,22 @@
 }
 else
 {
+    @if (!string.IsNullOrWhiteSpace(_guardado.Titulo))
+    {
+        <div class="alert alert-secondary">
+            <strong>@_guardado.Titulo</strong><br />
+            @if (!string.IsNullOrWhiteSpace(_guardado.Sede))
+            {
+                <span>Sede general: @_guardado.Sede · </span>
+            }
+            @if (_guardado.FechaInicio.HasValue)
+            {
+                <span>Del @_guardado.FechaInicio.Value.ToString("dd/MM/yyyy")@(_guardado.FechaFin.HasValue ? " al " + _guardado.FechaFin.Value.ToString("dd/MM/yyyy") : "") · </span>
+            }
+            <span>Cuota: @_guardado.Cuota.ToString("C2", Es)</span>
+        </div>
+    }
+
     <EditForm Model="_datos" OnValidSubmit="GuardarDatos" class="card card-body mb-4">
         <DataAnnotationsValidator />
         <ValidationSummary />
@@ -35,90 +54,208 @@ else
             <InputText class="form-control" @bind-Value="_datos.Titulo" />
         </div>
         <div class="mb-2">
-            <label class="form-label">Sede</label>
+            <label class="form-label">Sede general (opcional)</label>
             <InputText class="form-control" @bind-Value="_datos.Sede" />
         </div>
-        <div class="row mb-3">
-            <div class="col-md-6">
+        <div class="row mb-2">
+            <div class="col-md-4">
                 <label class="form-label">Fecha de inicio</label>
                 <InputDate class="form-control" @bind-Value="_datos.FechaInicio" />
             </div>
-            <div class="col-md-6">
+            <div class="col-md-4">
                 <label class="form-label">Fecha de fin</label>
                 <InputDate class="form-control" @bind-Value="_datos.FechaFin" />
             </div>
+            <div class="col-md-4">
+                <label class="form-label">Cuota de inscripción (MXN)</label>
+                <InputNumber class="form-control" @bind-Value="_datos.Cuota" />
+            </div>
         </div>
-        <div><button class="btn btn-primary" type="submit">Guardar datos</button></div>
+        <div class="mt-2"><button class="btn btn-primary" type="submit">Guardar datos</button></div>
     </EditForm>
 
-    <div class="card card-body">
-        <h5>Categorías / áreas temáticas</h5>
-        <p class="text-muted">
-            Son las opciones que verán los ponentes al registrar una ponencia.
-            Una categoría con ponencias registradas no se puede quitar.
-        </p>
-
-        <div class="input-group mb-3">
-            <input class="form-control" placeholder="Nueva categoría" maxlength="80"
-                   @bind="_nueva" @bind:event="oninput" @onkeydown="Tecla" />
-            <button class="btn btn-primary" type="button" @onclick="AgregarCategoria">Agregar</button>
-        </div>
-
-        @if (!_categorias.Any())
-        {
-            <p class="mb-0">Aún no hay categorías.</p>
-        }
-        else
-        {
-            <ul class="list-group">
-                @foreach (var c in _categorias)
-                {
-                    var usos = Uso(c);
-                    <li class="list-group-item d-flex justify-content-between align-items-center">
-                        <span>@c</span>
-                        <span>
-                            <span class="badge bg-secondary me-2">@usos ponencia(s)</span>
-                            <button class="btn btn-sm btn-outline-danger" disabled="@(usos > 0)"
-                                    @onclick="() => Quitar(c)">
-                                Quitar
-                            </button>
-                        </span>
-                    </li>
-                }
-            </ul>
-        }
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h4 class="mb-0">Categorías, sedes y horarios</h4>
+        <button class="btn btn-outline-secondary btn-sm" @onclick="Recalcular">Recalcular horarios</button>
     </div>
+    <p class="text-muted">
+        Cada categoría tiene una sede, un día, una ventana de horas y la duración de cada ponencia. Los lugares
+        se ocupan al registrar una ponencia; la hora exacta se asigna al ponente cuando su pago queda confirmado
+        (por orden de pago).
+    </p>
+
+    <div class="input-group mb-3">
+        <input class="form-control" placeholder="Nueva categoría" maxlength="80"
+               @bind="_nueva" @bind:event="oninput" @onkeydown="Tecla" />
+        <button class="btn btn-primary" type="button" @onclick="AgregarCategoria">Agregar</button>
+    </div>
+
+    @if (!_categorias.Any())
+    {
+        <p>Aún no hay categorías.</p>
+    }
+
+    @foreach (var c in _categorias)
+    {
+        var f = Fila(c);
+        var lista = PonenciasDe(c);
+        var cap = f.H.Capacidad();
+        var total = _ponencias.Count(p => string.Equals(p.Categoria, c, StringComparison.OrdinalIgnoreCase));
+
+        <div class="card card-body mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h5 class="mb-0">@c</h5>
+                <span class="badge bg-secondary">
+                    @lista.Count de @(cap > 0 ? cap.ToString() : "?") lugares ocupados
+                </span>
+            </div>
+
+            <div class="row g-2 mb-2">
+                <div class="col-md-4">
+                    <label class="form-label small mb-0">Sede</label>
+                    <input class="form-control form-control-sm" maxlength="150" @bind="f.Sede" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small mb-0">Día</label>
+                    <input type="date" class="form-control form-control-sm" @bind="f.H.Fecha" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small mb-0">Hora inicio</label>
+                    <input type="time" class="form-control form-control-sm"
+                           value="@f.H.HoraInicio"
+                           @onchange="e => f.H.HoraInicio = e.Value?.ToString() ?? string.Empty" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small mb-0">Hora fin</label>
+                    <input type="time" class="form-control form-control-sm"
+                           value="@f.H.HoraFin"
+                           @onchange="e => f.H.HoraFin = e.Value?.ToString() ?? string.Empty" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small mb-0">Min. por ponencia</label>
+                    <input type="number" min="5" max="480" class="form-control form-control-sm" @bind="f.H.DuracionMin" />
+                </div>
+            </div>
+
+            <div class="mb-2">
+                @if (cap > 0)
+                {
+                    <small class="text-muted">Caben @cap ponencia(s) de @f.H.DuracionMin min.</small>
+                }
+                else
+                {
+                    <small class="text-muted">Define día, horas y duración para calcular los lugares.</small>
+                }
+            </div>
+
+            <div class="mb-2">
+                <button class="btn btn-sm btn-primary" @onclick="() => GuardarCategoria(c)">Guardar</button>
+                <button class="btn btn-sm btn-outline-danger" disabled="@(total > 0)"
+                        @onclick="() => Quitar(c)">
+                    Quitar categoría
+                </button>
+                @if (total > 0)
+                {
+                    <small class="text-muted ms-2">Tiene ponencias, no se puede quitar.</small>
+                }
+            </div>
+
+            @if (lista.Any())
+            {
+                <table class="table table-sm mb-0">
+                    <thead><tr><th>Horario</th><th>Ponencia</th><th>Ponente</th><th>Estado</th></tr></thead>
+                    <tbody>
+                        @foreach (var p in lista)
+                        {
+                            <tr>
+                                <td>
+                                    @if (p.SlotIndex.HasValue)
+                                    {
+                                        <span>@p.FechaPresentacion?.ToString("dd/MM/yyyy") @p.HoraInicio - @p.HoraFin</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">Pendiente de pago</span>
+                                    }
+                                </td>
+                                <td>@p.Titulo</td>
+                                <td>@NombrePonente(p.IdPonente)</td>
+                                <td><span class="badge @EstadoPonencia.Badge(p.Estado)">@EstadoPonencia.Etiqueta(p.Estado)</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    }
 }
 
 @code {
+    static readonly CultureInfo Es = new("es-MX");
+
+    class FilaCat
+    {
+        public string Sede = "";
+        public HorarioCategoria H = new();
+    }
+
     Congreso _datos = new();
+    Congreso _guardado = new();
     List<string> _categorias = new();
+    Dictionary<string, FilaCat> _filas = new();
     List<Ponencia> _ponencias = new();
+    Dictionary<string, string> _nombres = new();
     string _nueva = "";
     bool _cargado;
     string? _error, _mensaje;
 
     protected override async Task OnInitializedAsync()
     {
-        try
-        {
-            _datos = await CongresoSvc.GetAsync();
-            _categorias = _datos.Categorias;
-            _ponencias = await PonenciasSvc.GetAllAsync();
-        }
+        try { await Refrescar(inicial: true); }
         catch (Exception ex) { _error = ex.Message; }
         _cargado = true;
     }
 
-    int Uso(string categoria) =>
-        _ponencias.Count(p => string.Equals(p.Categoria, categoria, StringComparison.OrdinalIgnoreCase));
+    async Task Refrescar(bool inicial = false)
+    {
+        var c = await CongresoSvc.GetAsync();
+        if (inicial) _datos = c;
+        _guardado = c;
+
+        _categorias = c.Categorias;
+        _filas = c.Categorias.ToDictionary(x => x, x => new FilaCat
+        {
+            Sede = c.SedeDe(x) ?? "",
+            H = c.HorarioDe(x)?.Clonar() ?? new HorarioCategoria()
+        });
+
+        _ponencias = await PonenciasSvc.GetAllAsync();
+        _nombres = (await ParticipantesSvc.GetAllAsync())
+            .Where(p => p.Ponente != null)
+            .GroupBy(p => p.Ponente!.IdPonente)
+            .ToDictionary(g => g.Key, g => $"{g.First().Nombre} {g.First().Apellido_paterno}");
+    }
+
+    FilaCat Fila(string c) => _filas.TryGetValue(c, out var f) ? f : new FilaCat();
+
+    string NombrePonente(string idPonente) => _nombres.TryGetValue(idPonente, out var n) ? n : idPonente;
+
+    // Ponencias de la categoría que ocupan lugar (no rechazadas): primero las que ya tienen hora
+    List<Ponencia> PonenciasDe(string c) =>
+        _ponencias
+            .Where(p => string.Equals(p.Categoria, c, StringComparison.OrdinalIgnoreCase)
+                        && p.Estado != EstadoPonencia.Rechazada)
+            .OrderBy(p => p.SlotIndex ?? int.MaxValue)
+            .ThenBy(p => p.FechaRegistro)
+            .ToList();
 
     async Task GuardarDatos()
     {
         _error = null; _mensaje = null;
         try
         {
-            await CongresoSvc.GuardarDatosAsync(_datos.Titulo, _datos.Sede, _datos.FechaInicio, _datos.FechaFin);
+            await CongresoSvc.GuardarDatosAsync(_datos.Titulo, _datos.Sede, _datos.FechaInicio, _datos.FechaFin, _datos.Cuota);
+            _guardado = await CongresoSvc.GetAsync();
             _mensaje = "Datos del congreso guardados.";
         }
         catch (Exception ex) { _error = ex.Message; }
@@ -136,24 +273,52 @@ else
         {
             await CongresoSvc.AgregarCategoriaAsync(_nueva);
             _nueva = "";
-            _categorias = (await CongresoSvc.GetAsync()).Categorias;
+            await Refrescar();
         }
         catch (Exception ex) { _error = ex.Message; }
     }
 
-    async Task Quitar(string categoria)
+    async Task GuardarCategoria(string c)
     {
         _error = null; _mensaje = null;
         try
         {
-            _ponencias = await PonenciasSvc.GetAllAsync();   
-            if (Uso(categoria) > 0)
+            var f = Fila(c);
+            await CongresoSvc.GuardarCategoriaAsync(c, f.Sede, f.H);
+            var r = await ProgramaSvc.SincronizarAsync();
+            await Refrescar();
+            _mensaje = $"«{c}» guardada. Horarios asignados ahora: {r.Asignadas}"
+                     + (r.SinLugar > 0 ? $" · sin horario/lugar: {r.SinLugar}" : "") + ".";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    async Task Recalcular()
+    {
+        _error = null; _mensaje = null;
+        try
+        {
+            var r = await ProgramaSvc.SincronizarAsync();
+            await Refrescar();
+            _mensaje = $"Horarios recalculados. Asignados ahora: {r.Asignadas}"
+                     + (r.SinLugar > 0 ? $" · sin horario/lugar: {r.SinLugar}" : "") + ".";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    async Task Quitar(string c)
+    {
+        _error = null; _mensaje = null;
+        try
+        {
+            _ponencias = await PonenciasSvc.GetAllAsync();   // dato fresco antes de borrar
+            if (_ponencias.Any(p => string.Equals(p.Categoria, c, StringComparison.OrdinalIgnoreCase)))
             {
                 _error = "No se puede quitar: hay ponencias con esta categoría.";
                 return;
             }
-            await CongresoSvc.QuitarCategoriaAsync(categoria);
-            _categorias = (await CongresoSvc.GetAsync()).Categorias;
+            await CongresoSvc.QuitarCategoriaAsync(c);
+            await Refrescar();
         }
         catch (Exception ex) { _error = ex.Message; }
     }

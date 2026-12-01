@@ -81,6 +81,8 @@ builder.Services.AddScoped<IPonenteActualService, PonenteActualService>();
 builder.Services.AddSingleton<IActividadesService, ActividadesService>();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<ICongresoService, CongresoService>();
+builder.Services.AddScoped<IProgramaService, ProgramaService>();
+builder.Services.AddScoped<IPagosService, PagosService>();
 
 var app = builder.Build();
 

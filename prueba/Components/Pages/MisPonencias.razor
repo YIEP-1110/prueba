@@ -1,72 +1,140 @@
 ﻿@page "/mis-ponencias"
 @rendermode InteractiveServer
 @attribute [Authorize(Roles = "ponente,ambos")]
+@using Microsoft.AspNetCore.Authorization
 @using prueba.Data
 @using prueba.Services
 @inject IPonenciasCrudService PonenciasSvc
 @inject IPonenteActualService PonenteActualSvc
+@inject IPagosService PagosSvc
 
 <h3>Consulta de ponencias</h3>
 <p class="text-muted">Aquí puedes verificar en qué estado está cada ponencia que registraste.</p>
 
-@if (_ponenteActual is not null)
+@if (_error != null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+@if (!_cargado)
+{
+    <p>Cargando...</p>
+}
+else if (_ponenteActual is null)
+{
+    <div class="alert alert-warning">
+        Completa primero tus datos de participante y tu perfil de ponente.
+    </div>
+}
+else
 {
     <p>Ponente: <strong>@_ponenteActual.Nombre @_ponenteActual.Apellido_paterno</strong></p>
-}
-else
-{
-    <div class="alert alert-warning">Completa primero tus datos de participante para consultar tus ponencias.</div>
-}
 
-<button class="btn btn-outline-secondary mb-3" @onclick="Cargar">Actualizar</button>
-<a class="btn btn-primary mb-3" href="/ponencias">Registrar nueva ponencia</a>
+    @if (!_pagado && _lista.Any(x => x.Estado == EstadoPonencia.Aceptada))
+    {
+        <div class="alert alert-success d-flex justify-content-between align-items-center">
+            <span>
+                <strong>¡Tu ponencia fue aceptada!</strong>
+                Realiza tu pago para asegurar tu lugar y recibir tu hora y sede.
+            </span>
+            <a class="btn btn-success ms-3" href="/mi-pago">Pagar ahora</a>
+        </div>
+    }
+    else if (_pagado)
+    {
+        <div class="alert alert-success py-2">
+            Tu pago está confirmado. <a href="/mi-presentacion">Ver mi hora y sede</a>
+        </div>
+    }
 
-@if (!_lista.Any())
-{
-    <p>No hay ponencias registradas.</p>
-}
-else
-{
-    <table class="table table-striped align-middle">
-        <thead>
-            <tr><th>Título</th><th>Categoría</th><th>Registrada</th><th>Estado</th><th>Revisada</th><th>Observaciones</th><th>PDF</th></tr>
-        </thead>
-        <tbody>
-            @foreach (var p in _lista)
-            {
+    <button class="btn btn-outline-secondary mb-3" @onclick="Cargar">Actualizar</button>
+    <a class="btn btn-primary mb-3" href="/ponencias">Registrar nueva ponencia</a>
+
+    @if (!_lista.Any())
+    {
+        <p>No hay ponencias registradas.</p>
+    }
+    else
+    {
+        <table class="table table-striped align-middle">
+            <thead>
                 <tr>
-                    <td>@p.Titulo</td>
-                    <td>@p.Categoria</td>
-                    <td>@p.FechaRegistro.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
-                    <td><span class="badge @EstadoPonencia.Badge(p.Estado)">@EstadoPonencia.Etiqueta(p.Estado)</span></td>
-                    <td>@(p.FechaRevision?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "En espera de revisión")</td>
-                    <td>@p.Observaciones</td>
-                    <td>@if (!string.IsNullOrEmpty(p.ArchivoPdfUrl)) {
-                        <a href="@p.ArchivoPdfUrl" target="_blank">Ver</a>
-                    }
-                </td>
-            </tr>
-        }
-    </tbody>
-</table>
+                    <th>Título</th>
+                    <th>Categoría</th>
+                    <th>Registrada</th>
+                    <th>Estado</th>
+                    <th>Revisada</th>
+                    <th>Observaciones</th>
+                    <th>Sede y horario</th>
+                    <th>PDF</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var p in _lista)
+                {
+                    <tr>
+                        <td>@p.Titulo</td>
+                        <td>@p.Categoria</td>
+                        <td>@p.FechaRegistro.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                        <td><span class="badge @EstadoPonencia.Badge(p.Estado)">@EstadoPonencia.Etiqueta(p.Estado)</span></td>
+                        <td>@(p.FechaRevision?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "En espera de revisión")</td>
+                        <td>@p.Observaciones</td>
+                        <td>
+                            @if (p.SlotIndex.HasValue)
+                            {
+                                <span>@p.SedeAsignada<br />@p.FechaPresentacion?.ToString("dd/MM/yyyy") · @p.HoraInicio - @p.HoraFin</span>
+                            }
+                            else if (p.Estado == EstadoPonencia.Rechazada)
+                            {
+                                <span class="text-muted">-</span>
+                            }
+                            else if (_pagado)
+                            {
+                                <small class="text-muted">Horario por definir</small>
+                            }
+                            else
+                            {
+                                <a href="/mi-pago">Pendiente de pago</a>
+                            }
+                        </td>
+                        <td>@if (!string.IsNullOrEmpty(p.ArchivoPdfUrl)) {
+                            <a href="@p.ArchivoPdfUrl" target="_blank">Ver</a>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
 }
 
 @code {
     List<Ponencia> _lista = new();
     Participante? _ponenteActual;
+    bool _cargado, _pagado;
+    string? _error;
 
-    string? IdPonenteActivo =>
-        _ponenteActual?.Ponente?.IdPonente;
+    string? IdPonenteActivo => _ponenteActual?.Ponente?.IdPonente;
 
     protected override async Task OnInitializedAsync()
     {
-        _ponenteActual = await PonenteActualSvc.GetAsync();
-        await Cargar();
+        try
+        {
+            _ponenteActual = await PonenteActualSvc.GetAsync();
+            await Cargar();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        _cargado = true;
     }
 
-    async Task Cargar() =>
+    async Task Cargar()
+    {
+        if (_ponenteActual is null) return;
+
+        _pagado = await PagosSvc.TienePagoConfirmadoAsync(_ponenteActual.Id);
         _lista = IdPonenteActivo is null
             ? new()
             : (await PonenciasSvc.GetByPonenteAsync(IdPonenteActivo))
                 .OrderByDescending(p => p.FechaRegistro).ToList();
+    }
 }

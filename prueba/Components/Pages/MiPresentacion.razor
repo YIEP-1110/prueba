@@ -1,0 +1,135 @@
+﻿@page "/mi-presentacion"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "ponente,ambos")]
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using prueba.Data
+@using prueba.Services
+@inject AuthenticationStateProvider Auth
+@inject IParticipantesCrudService ParticipantesSvc
+@inject IPonenciasCrudService PonenciasSvc
+@inject IPagosService PagosSvc
+@inject ICongresoService CongresoSvc
+@inject IJSRuntime JS
+
+<style>
+    @@media print {
+        .sidebar, .top-row, .no-print { display: none !important; }
+        .content { padding: 0 !important; }
+    }
+</style>
+
+<h3>Mi presentación</h3>
+
+@if (!string.IsNullOrWhiteSpace(_congreso.Titulo))
+{
+    <p class="text-muted">@_congreso.Titulo</p>
+}
+
+@if (_error != null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+@if (!_cargado)
+{
+    <p>Cargando...</p>
+}
+else if (_participante?.Ponente is null)
+{
+    <div class="alert alert-warning">
+        Aún no tienes perfil de ponente. Complétalo en <a href="/ponentes">Ponente</a>.
+    </div>
+}
+else if (!_pagado)
+{
+    <div class="alert alert-warning">
+        Para asegurar tu lugar y conocer tu <strong>hora y sede</strong> debes realizar tu pago.
+        <a class="btn btn-primary btn-sm ms-2" href="/mi-pago">Ir a Mi pago</a>
+    </div>
+}
+else if (!_ponencias.Any())
+{
+    <div class="alert alert-info">
+        Aún no has registrado ponencias. <a href="/ponencias">Registrar ponencia</a>
+    </div>
+}
+else
+{
+    @foreach (var p in _ponencias)
+    {
+        <div class="card card-body mb-3" style="max-width: 720px;">
+            <div class="d-flex justify-content-between align-items-start">
+                <h5>@p.Titulo</h5>
+                <span class="badge @EstadoPonencia.Badge(p.Estado)">@EstadoPonencia.Etiqueta(p.Estado)</span>
+            </div>
+            <p class="text-muted mb-2">Categoría: @p.Categoria</p>
+
+            @if (p.SlotIndex.HasValue)
+            {
+                <dl class="row mb-0">
+                    <dt class="col-sm-3">Sede</dt>
+                    <dd class="col-sm-9">@(string.IsNullOrWhiteSpace(p.SedeAsignada) ? "Por definir" : p.SedeAsignada)</dd>
+                    <dt class="col-sm-3">Fecha</dt>
+                    <dd class="col-sm-9">@Fecha(p.FechaPresentacion)</dd>
+                    <dt class="col-sm-3">Hora</dt>
+                    <dd class="col-sm-9">@p.HoraInicio - @p.HoraFin (@Duracion(p) min)</dd>
+                </dl>
+                @if (p.Estado == EstadoPonencia.Recibida)
+                {
+                    <small class="text-muted mt-2">Tu lugar está asegurado; el horario está sujeto a la aceptación de tu ponencia.</small>
+                }
+            }
+            else
+            {
+                <div class="alert alert-info mb-0">
+                    Tu hora aún está por definir: el administrador debe configurar el horario de esta categoría.
+                </div>
+            }
+        </div>
+    }
+
+    <button class="btn btn-outline-secondary no-print" @onclick="Imprimir">Imprimir / Guardar como PDF</button>
+}
+
+@code {
+    static readonly CultureInfo Es = new("es-MX");
+
+    Participante? _participante;
+    Congreso _congreso = new();
+    List<Ponencia> _ponencias = new();
+    bool _cargado, _pagado;
+    string? _error;
+
+    string Fecha(DateTime? f) => f.HasValue ? f.Value.ToString("dddd d 'de' MMMM 'de' yyyy", Es) : "-";
+    int Duracion(Ponencia p) => _congreso.HorarioDe(p.Categoria)?.DuracionMin ?? 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var user = (await Auth.GetAuthenticationStateAsync()).User;
+            var idUsuario = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            _congreso = await CongresoSvc.GetAsync();
+            _participante = string.IsNullOrWhiteSpace(idUsuario)
+                ? null
+                : await ParticipantesSvc.GetByUsuarioAsync(idUsuario);
+
+            if (_participante?.Ponente is not null)
+            {
+                _pagado = await PagosSvc.TienePagoConfirmadoAsync(_participante.Id);
+                _ponencias = (await PonenciasSvc.GetByPonenteAsync(_participante.Ponente.IdPonente))
+                    .Where(p => p.Estado != EstadoPonencia.Rechazada)
+                    .OrderBy(p => p.FechaPresentacion).ThenBy(p => p.HoraInicio)
+                    .ToList();
+            }
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        _cargado = true;
+    }
+
+    async Task Imprimir() => await JS.InvokeVoidAsync("print");
+}

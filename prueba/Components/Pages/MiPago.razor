@@ -1,0 +1,164 @@
+﻿@page "/mi-pago"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using prueba.Data
+@using prueba.Services
+@inject AuthenticationStateProvider Auth
+@inject IParticipantesCrudService ParticipantesSvc
+@inject IPagosService PagosSvc
+@inject ICongresoService CongresoSvc
+@inject IProgramaService ProgramaSvc
+
+<h3>Mi pago</h3>
+
+@if (!string.IsNullOrWhiteSpace(_congreso.Titulo))
+{
+    <p class="text-muted">@_congreso.Titulo</p>
+}
+
+@if (_error != null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+@if (_mensaje != null)
+{
+    <div class="alert alert-success">@_mensaje</div>
+}
+
+@if (!_cargado)
+{
+    <p>Cargando...</p>
+}
+else if (_participante is null)
+{
+    <div class="alert alert-warning">
+        Primero completa tus datos en <a href="/mi-participante">Mis datos</a> para poder realizar tu pago.
+    </div>
+}
+else
+{
+    <div class="card card-body mb-4">
+        <h5>Cuota de inscripción</h5>
+        <p class="fs-4 mb-2">@Dinero(_congreso.Cuota)</p>
+
+        @if (Confirmado is not null)
+        {
+            <div class="alert alert-success mb-0">
+                Tu pago está <strong>confirmado</strong>.
+                <a href="@Confirmado.ComprobanteUrl">Ver comprobante</a> ·
+                <a href="/mi-presentacion">Ver mi hora y sede</a>
+            </div>
+        }
+        else if (Pendiente is not null)
+        {
+            <div class="alert alert-warning mb-0">
+                Tu pago (folio <strong>@Pendiente.Referencia</strong>) está <strong>pendiente de confirmación</strong>
+                por el administrador. Cuando se confirme se te asignará tu hora y sede.
+            </div>
+        }
+        else if (_congreso.Cuota <= 0)
+        {
+            <div class="alert alert-info mb-0">El administrador aún no ha definido la cuota de inscripción.</div>
+        }
+        else
+        {
+            <p class="text-muted mb-2">
+                Pago simulado: no se realiza ningún cargo real. Al confirmarse el pago se asegura tu lugar
+                y se te asigna tu hora y sede.
+            </p>
+            <div class="mb-3">
+                <label class="form-label">Método de pago</label>
+                <select class="form-select" @bind="_metodo">
+                    <option value="@MetodoPago.Tarjeta">Tarjeta (simulado, se aprueba al instante)</option>
+                    <option value="@MetodoPago.Transferencia">Transferencia (queda pendiente hasta que el admin la confirme)</option>
+                    <option value="@MetodoPago.Deposito">Depósito (queda pendiente hasta que el admin lo confirme)</option>
+                </select>
+            </div>
+            <div><button class="btn btn-primary" @onclick="Pagar" disabled="@_procesando">Pagar (simulado)</button></div>
+        }
+    </div>
+
+    @if (_pagos.Any())
+    {
+        <h5>Historial de pagos</h5>
+        <table class="table table-striped">
+            <thead><tr><th>Folio</th><th>Fecha</th><th>Método</th><th>Monto</th><th>Estado</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var p in _pagos)
+                {
+                    <tr>
+                        <td>@p.Referencia</td>
+                        <td>@p.FechaPago.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                        <td>@MetodoPago.Etiqueta(p.MetodoPago)</td>
+                        <td>@Dinero(p.Monto)</td>
+                        <td><span class="badge @EstadoPago.Badge(p.EstadoPago)">@EstadoPago.Etiqueta(p.EstadoPago)</span></td>
+                        <td><a href="@p.ComprobanteUrl">Comprobante</a></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    Participante? _participante;
+    Congreso _congreso = new();
+    List<Pago> _pagos = new();
+    string _metodo = MetodoPago.Tarjeta;
+    bool _cargado, _procesando;
+    string? _error, _mensaje;
+
+    Pago? Confirmado => _pagos.FirstOrDefault(p => p.EstadoPago == EstadoPago.Confirmado);
+    Pago? Pendiente => _pagos.FirstOrDefault(p => p.EstadoPago == EstadoPago.Pendiente);
+
+    static string Dinero(decimal m) => m.ToString("C2", new CultureInfo("es-MX"));
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { await Cargar(); }
+        catch (Exception ex) { _error = ex.Message; }
+        _cargado = true;
+    }
+
+    async Task Cargar()
+    {
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        var idUsuario = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        _congreso = await CongresoSvc.GetAsync();
+        _participante = string.IsNullOrWhiteSpace(idUsuario)
+            ? null
+            : await ParticipantesSvc.GetByUsuarioAsync(idUsuario);
+
+        if (_participante is null) return;
+
+        _pagos = (await PagosSvc.GetByParticipanteAsync(_participante.Id))
+            .OrderByDescending(p => p.FechaPago).ToList();
+    }
+
+    async Task Pagar()
+    {
+        _error = null; _mensaje = null; _procesando = true;
+        try
+        {
+            var pago = await PagosSvc.RealizarPagoSimuladoAsync(_participante!.Id, _metodo);
+
+            if (pago.EstadoPago == EstadoPago.Confirmado)
+            {
+                await ProgramaSvc.SincronizarAsync();   
+                _mensaje = $"Pago aprobado (simulado). Folio {pago.Referencia}. Tu lugar quedó asegurado.";
+            }
+            else
+            {
+                _mensaje = $"Pago registrado con folio {pago.Referencia}. Quedó pendiente de confirmación del administrador.";
+            }
+            await Cargar();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _procesando = false; }
+    }
+}
