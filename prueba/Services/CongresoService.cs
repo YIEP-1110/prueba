@@ -91,6 +91,9 @@ public class CongresoService : ICongresoService
         var cat = c.Categorias.FirstOrDefault(x => string.Equals(x, categoria, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException("La categoría no existe.");
 
+        if (c.Categorias.Count(x => string.Equals(x, cat, StringComparison.OrdinalIgnoreCase)) > 1)
+            throw new InvalidOperationException("No puede haber categorías duplicadas.");
+
         if (sede.Length == 0) c.Sedes.Remove(cat); else c.Sedes[cat] = sede;
 
         var vacio = horario is null
@@ -113,6 +116,17 @@ public class CongresoService : ICongresoService
                 throw new InvalidOperationException("La duración de cada ponencia debe estar entre 5 y 480 minutos.");
             if (horario.Capacidad() < 1)
                 throw new InvalidOperationException("La ventana de horas no alcanza para ninguna ponencia con esa duración.");
+
+            var duplicado = c.Categorias
+                .Where(x => !string.Equals(x, cat, StringComparison.OrdinalIgnoreCase))
+                .Any(x => string.Equals(c.SedeDe(x), sede, StringComparison.OrdinalIgnoreCase)
+                    && c.HorarioDe(x) is { } otro
+                    && otro.Fecha?.Date == horario.Fecha.Value.Date
+                    && string.Equals(otro.HoraInicio, ini.ToString(@"hh\:mm"), StringComparison.Ordinal)
+                    && string.Equals(otro.HoraFin, fin.ToString(@"hh\:mm"), StringComparison.Ordinal));
+
+            if (duplicado)
+                throw new InvalidOperationException("La sede ya tiene otra categoría con el mismo horario.");
 
             c.Horarios[cat] = new HorarioCategoria
             {

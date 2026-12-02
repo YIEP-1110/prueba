@@ -32,13 +32,15 @@ else
         Confirmados: <strong>@_pagos.Count(p => p.EstadoPago == EstadoPago.Confirmado)</strong> ·
         Total confirmado: <strong>@Dinero(_pagos.Where(p => p.EstadoPago == EstadoPago.Confirmado).Sum(p => p.Monto))</strong>
     </p>
+    <input class="form-control mb-3" placeholder="Buscar por folio, participante o estado..."
+           @bind="_busqueda" @bind:event="oninput" @onkeyup="AplicarBusqueda" />
 
     <table class="table table-striped align-middle">
         <thead>
             <tr><th>Folio</th><th>Participante</th><th>Fecha</th><th>Método</th><th>Monto</th><th>Estado</th><th></th></tr>
         </thead>
         <tbody>
-            @foreach (var p in _pagos)
+            @foreach (var p in _filtrados)
             {
                 <tr>
                     <td>@p.Referencia</td>
@@ -62,9 +64,11 @@ else
 
 @code {
     List<Pago> _pagos = new();
+    List<Pago> _filtrados = new();
     Dictionary<string, string> _nombres = new();
     bool _cargado;
     string? _error, _mensaje;
+    string _busqueda = "";
 
     static string Dinero(decimal m) => m.ToString("C2", new CultureInfo("es-MX"));
     string Nombre(string id) => _nombres.TryGetValue(id, out var n) ? n : id;
@@ -82,6 +86,15 @@ else
         _nombres = (await ParticipantesSvc.GetAllAsync())
             .GroupBy(p => p.Id)
             .ToDictionary(g => g.Key, g => $"{g.First().Nombre} {g.First().Apellido_paterno}");
+        AplicarBusqueda();
+    }
+
+    void AplicarBusqueda()
+    {
+        _filtrados = _pagos.Where(p => string.IsNullOrWhiteSpace(_busqueda)
+            || p.Referencia.Contains(_busqueda, StringComparison.OrdinalIgnoreCase)
+            || Nombre(p.IdParticipante).Contains(_busqueda, StringComparison.OrdinalIgnoreCase)
+            || EstadoPago.Etiqueta(p.EstadoPago).Contains(_busqueda, StringComparison.OrdinalIgnoreCase)).ToList();
     }
 
     async Task Confirmar(Pago p)

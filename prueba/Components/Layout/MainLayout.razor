@@ -1,4 +1,9 @@
 ﻿@inherits LayoutComponentBase
+@using System.Security.Claims
+@using prueba.Data
+@using prueba.Services
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IParticipantesCrudService ParticipantesSvc
 
 <div class="page">
     <div class="sidebar">
@@ -7,7 +12,32 @@
 
     <main>
         <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+            <AuthorizeView>
+                <Authorized Context="authContext">
+                    <details class="dropdown">
+                        <summary class="btn btn-outline-primary usuario-summary">
+                            <span class="me-1">👤</span>
+                            @(NombreUsuario(authContext.User))
+                        </summary>
+                        <div class="dropdown-menu dropdown-menu-end p-3 usuario-menu d-block">
+                            <h6 class="dropdown-header px-0">Datos del usuario</h6>
+                            <div><strong>Nombre:</strong> @NombreCompleto</div>
+                            <div><strong>Correo:</strong> @(authContext.User.FindFirst(ClaimTypes.Email)?.Value ?? authContext.User.Identity?.Name ?? "-")</div>
+                            <div><strong>Rol:</strong> @RolUsuario(authContext.User)</div>
+                            @if (_participante is not null)
+                            {
+                                <hr class="my-2" />
+                                <div><strong>Teléfono:</strong> @Valor(_participante.Telefono)</div>
+                                <div><strong>Institución:</strong> @Valor(_participante.Institucion)</div>
+                                <a class="btn btn-sm btn-primary mt-2" href="/mi-participante">Editar mis datos</a>
+                            }
+                        </div>
+                    </details>
+                </Authorized>
+                <NotAuthorized>
+                    <a href="/login">Iniciar sesión</a>
+                </NotAuthorized>
+            </AuthorizeView>
         </div>
 
         <article class="content px-4">
@@ -15,6 +45,34 @@
         </article>
     </main>
 </div>
+
+@code {
+    private Participante? _participante;
+    private string NombreCompleto => _participante is null
+        ? "No disponible"
+        : string.Join(" ", new[] { _participante.Nombre, _participante.Apellido_paterno, _participante.Apellido_materno }
+            .Where(x => !string.IsNullOrWhiteSpace(x)));
+
+    protected override async Task OnInitializedAsync()
+    {
+        var estado = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        if (estado.User.Identity?.IsAuthenticated != true) return;
+
+        var idUsuario = estado.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!string.IsNullOrWhiteSpace(idUsuario))
+            _participante = await ParticipantesSvc.GetByUsuarioAsync(idUsuario);
+    }
+
+    private static string NombreUsuario(ClaimsPrincipal usuario) =>
+        usuario.FindFirst(ClaimTypes.Email)?.Value
+        ?? usuario.Identity?.Name
+        ?? "Mi cuenta";
+
+    private static string RolUsuario(ClaimsPrincipal usuario) =>
+        usuario.FindFirst(ClaimTypes.Role)?.Value ?? "Sin rol";
+
+    private static string Valor(string? valor) => string.IsNullOrWhiteSpace(valor) ? "No registrado" : valor;
+}
 
 <div id="blazor-error-ui" data-nosnippet>
     An unhandled error has occurred.

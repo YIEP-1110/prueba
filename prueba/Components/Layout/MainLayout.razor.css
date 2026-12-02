@@ -4,6 +4,25 @@
     flex-direction: column;
 }
 
+.usuario-menu {
+    min-width: 290px;
+    white-space: normal;
+}
+
+.usuario-summary {
+    list-style: none;
+    cursor: pointer;
+}
+
+.usuario-summary::-webkit-details-marker {
+    display: none;
+}
+
+.usuario-summary::after {
+    content: "▾";
+    margin-left: .5rem;
+}
+
 main {
     flex: 1;
 }

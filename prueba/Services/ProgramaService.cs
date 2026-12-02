@@ -69,17 +69,13 @@ public class ProgramaService : IProgramaService
         {
             var congreso = await _congreso.GetAsync();
             var ponencias = await _ponencias.GetAllAsync();
-            var participantes = await _participantes.GetAllAsync();
             var confirmados = (await _pagos.GetAllAsync())
                 .Where(x => x.EstadoPago == EstadoPago.Confirmado).ToList();
 
-            var pagoPorPonente = new Dictionary<string, DateTime>();
-            foreach (var part in participantes.Where(x => x.Ponente != null))
-            {
-                var pg = confirmados.Where(x => x.IdParticipante == part.Id)
-                                    .OrderBy(x => x.FechaPago).FirstOrDefault();
-                if (pg != null) pagoPorPonente[part.Ponente!.IdPonente] = pg.FechaPago;
-            }
+            var pagoPorPonencia = confirmados
+                .Where(x => !string.IsNullOrWhiteSpace(x.IdPonencia))
+                .GroupBy(x => x.IdPonencia)
+                .ToDictionary(g => g.Key, g => g.Min(x => x.FechaPago));
 
             foreach (var p in ponencias.Where(x => x.SlotIndex.HasValue).ToList())
             {
@@ -87,7 +83,8 @@ public class ProgramaService : IProgramaService
                 var vigente = p.Estado != EstadoPonencia.Rechazada
                               && h is not null && h.Fecha.HasValue
                               && p.SlotIndex!.Value < h.Capacidad()
-                              && pagoPorPonente.ContainsKey(p.IdPonente);
+                              && p.Estado == EstadoPonencia.Aceptada
+                              && pagoPorPonencia.ContainsKey(p.Id);
 
                 if (!vigente)
                 {
@@ -104,8 +101,9 @@ public class ProgramaService : IProgramaService
             var pendientes = ponencias
                 .Where(x => !x.SlotIndex.HasValue
                             && x.Estado != EstadoPonencia.Rechazada
-                            && pagoPorPonente.ContainsKey(x.IdPonente))
-                .OrderBy(x => pagoPorPonente[x.IdPonente])
+                            && x.Estado == EstadoPonencia.Aceptada
+                            && pagoPorPonencia.ContainsKey(x.Id))
+                .OrderBy(x => pagoPorPonencia[x.Id])
                 .ThenBy(x => x.FechaRegistro)
                 .ToList();
 

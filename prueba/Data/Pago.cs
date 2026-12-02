@@ -42,6 +42,9 @@ public class Pago
     [JsonProperty("id_participante")]
     public string IdParticipante { get; set; } = "";
 
+    [JsonProperty("id_ponencia")]
+    public string IdPonencia { get; set; } = "";
+
     [JsonProperty("monto")]
     public decimal Monto { get; set; }
 

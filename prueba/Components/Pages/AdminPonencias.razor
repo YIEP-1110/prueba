@@ -19,6 +19,8 @@
 }
 
 <div class="mb-3">
+    <input class="form-control mb-2" placeholder="Buscar por título, ponente o categoría..."
+           @bind="_busqueda" @bind:event="oninput" @onkeyup="Aplicar" />
     <button class="btn @(_filtro == "" ? "btn-dark" : "btn-outline-dark")" @onclick='() => Filtrar("")'>
         Todas (@_todas.Count)
     </button>
@@ -92,6 +94,7 @@
     List<Ponencia> _todas = new(), _lista = new();
     List<Participante> _ponentes = new();
     string _filtro = "";
+    string _busqueda = "";
     Ponencia? _rechazando;
     string _motivo = "";
     string? _error, _mensaje;
@@ -105,8 +108,14 @@
         Aplicar();
     }
 
-    void Aplicar() =>
-        _lista = string.IsNullOrEmpty(_filtro) ? _todas : _todas.Where(p => p.Estado == _filtro).ToList();
+    void Aplicar()
+    {
+        var lista = string.IsNullOrEmpty(_filtro) ? _todas : _todas.Where(p => p.Estado == _filtro);
+        _lista = lista.Where(p => string.IsNullOrWhiteSpace(_busqueda)
+            || p.Titulo.Contains(_busqueda, StringComparison.OrdinalIgnoreCase)
+            || p.Categoria.Contains(_busqueda, StringComparison.OrdinalIgnoreCase)
+            || NombrePonente(p.IdPonente).Contains(_busqueda, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
 
     void Filtrar(string estado) { _filtro = estado; Aplicar(); }
 

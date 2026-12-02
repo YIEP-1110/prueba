@@ -10,6 +10,7 @@
 @inject AuthenticationStateProvider Auth
 @inject IParticipantesCrudService ParticipantesSvc
 @inject IPagosService PagosSvc
+@inject IPonenciasCrudService PonenciasSvc
 @inject ICongresoService CongresoSvc
 @inject IProgramaService ProgramaSvc
 
@@ -45,6 +46,17 @@ else
         <h5>Cuota de inscripción</h5>
         <p class="fs-4 mb-2">@Dinero(_congreso.Cuota)</p>
 
+        @if (_aceptadas.Any())
+        {
+            <label class="form-label">Ponencia a pagar</label>
+            <select class="form-select mb-3" @bind="_idPonencia">
+                @foreach (var ponencia in _aceptadas)
+                {
+                    <option value="@ponencia.Id">@ponencia.Titulo</option>
+                }
+            </select>
+        }
+
         @if (Confirmado is not null)
         {
             <div class="alert alert-success mb-0">
@@ -59,6 +71,10 @@ else
                 Tu pago (folio <strong>@Pendiente.Referencia</strong>) está <strong>pendiente de confirmación</strong>
                 por el administrador. Cuando se confirme se te asignará tu hora y sede.
             </div>
+        }
+        else if (!_aceptadas.Any())
+        {
+            <div class="alert alert-info mb-0">El pago se habilitará cuando el administrador acepte una de tus ponencias.</div>
         }
         else if (_congreso.Cuota <= 0)
         {
@@ -78,7 +94,7 @@ else
                     <option value="@MetodoPago.Deposito">Depósito (queda pendiente hasta que el admin lo confirme)</option>
                 </select>
             </div>
-            <div><button class="btn btn-primary" @onclick="Pagar" disabled="@_procesando">Pagar (simulado)</button></div>
+            <div><button class="btn btn-primary" @onclick="Pagar" disabled="@(_procesando || string.IsNullOrWhiteSpace(_idPonencia))">Pagar ponencia (simulado)</button></div>
         }
     </div>
 
@@ -86,11 +102,12 @@ else
     {
         <h5>Historial de pagos</h5>
         <table class="table table-striped">
-            <thead><tr><th>Folio</th><th>Fecha</th><th>Método</th><th>Monto</th><th>Estado</th><th></th></tr></thead>
+            <thead><tr><th>Ponencia</th><th>Folio</th><th>Fecha</th><th>Método</th><th>Monto</th><th>Estado</th><th></th></tr></thead>
             <tbody>
                 @foreach (var p in _pagos)
                 {
                     <tr>
+                        <td>@NombrePonencia(p.IdPonencia)</td>
                         <td>@p.Referencia</td>
                         <td>@p.FechaPago.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
                         <td>@MetodoPago.Etiqueta(p.MetodoPago)</td>
@@ -108,12 +125,14 @@ else
     Participante? _participante;
     Congreso _congreso = new();
     List<Pago> _pagos = new();
+    List<Ponencia> _aceptadas = new();
+    string _idPonencia = "";
     string _metodo = MetodoPago.Tarjeta;
     bool _cargado, _procesando;
     string? _error, _mensaje;
 
-    Pago? Confirmado => _pagos.FirstOrDefault(p => p.EstadoPago == EstadoPago.Confirmado);
-    Pago? Pendiente => _pagos.FirstOrDefault(p => p.EstadoPago == EstadoPago.Pendiente);
+    Pago? Confirmado => _pagos.FirstOrDefault(p => p.IdPonencia == _idPonencia && p.EstadoPago == EstadoPago.Confirmado);
+    Pago? Pendiente => _pagos.FirstOrDefault(p => p.IdPonencia == _idPonencia && p.EstadoPago == EstadoPago.Pendiente);
 
     static string Dinero(decimal m) => m.ToString("C2", new CultureInfo("es-MX"));
 
@@ -136,16 +155,29 @@ else
 
         if (_participante is null) return;
 
+        var idPonente = _participante.Ponente?.IdPonente;
+        _aceptadas = string.IsNullOrWhiteSpace(idPonente)
+            ? new()
+            : (await PonenciasSvc.GetByPonenteAsync(idPonente))
+                .Where(p => p.Estado == EstadoPonencia.Aceptada).ToList();
         _pagos = (await PagosSvc.GetByParticipanteAsync(_participante.Id))
             .OrderByDescending(p => p.FechaPago).ToList();
+        if (!_aceptadas.Any(p => p.Id == _idPonencia))
+            _idPonencia = _aceptadas.FirstOrDefault(p => !TienePago(p))?.Id ?? _aceptadas.FirstOrDefault()?.Id ?? "";
     }
+
+    bool TienePago(Ponencia p) => _pagos.Any(x => x.IdPonencia == p.Id
+        && (x.EstadoPago == EstadoPago.Confirmado || x.EstadoPago == EstadoPago.Pendiente));
+
+    string NombrePonencia(string id) => _aceptadas.FirstOrDefault(p => p.Id == id)?.Titulo
+        ?? (string.IsNullOrWhiteSpace(id) ? "Histórico" : id);
 
     async Task Pagar()
     {
         _error = null; _mensaje = null; _procesando = true;
         try
         {
-            var pago = await PagosSvc.RealizarPagoSimuladoAsync(_participante!.Id, _metodo);
+            var pago = await PagosSvc.RealizarPagoSimuladoAsync(_participante!.Id, _idPonencia, _metodo);
 
             if (pago.EstadoPago == EstadoPago.Confirmado)
             {

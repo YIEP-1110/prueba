@@ -1,0 +1,46 @@
+@page "/comprobante/{Id}"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using System.Globalization
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.JSInterop
+@using prueba.Data
+@using prueba.Services
+@inject IPagosService PagosSvc
+@inject IPonenciasCrudService PonenciasSvc
+@inject IJSRuntime JSRuntime
+
+<h3>Comprobante de pago</h3>
+@if (_pago is null)
+{
+    <div class="alert alert-danger">No se encontró el comprobante.</div>
+}
+else
+{
+    <div class="card p-4">
+        <p>Folio: <strong>@_pago.Referencia</strong></p>
+        <p>Concepto: @_pago.Concepto</p>
+        <p>Ponencia: @NombrePonencia</p>
+        <p>Fecha: @_pago.FechaPago.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</p>
+        <p>Método: @MetodoPago.Etiqueta(_pago.MetodoPago)</p>
+        <p>Estado: <span class="badge @EstadoPago.Badge(_pago.EstadoPago)">@EstadoPago.Etiqueta(_pago.EstadoPago)</span></p>
+        <p>Monto: <strong>@_pago.Monto.ToString("C2", new CultureInfo("es-MX"))</strong></p>
+        <button class="btn btn-outline-secondary" @onclick="Imprimir">Imprimir</button>
+    </div>
+}
+
+@code {
+    [Parameter] public string Id { get; set; } = "";
+    Pago? _pago;
+    Ponencia? _ponencia;
+    string NombrePonencia => _ponencia?.Titulo ?? (_pago?.IdPonencia ?? "No especificada");
+
+    protected override async Task OnInitializedAsync()
+    {
+        _pago = await PagosSvc.GetByIdAsync(Id);
+        if (_pago is not null && !string.IsNullOrWhiteSpace(_pago.IdPonencia))
+            _ponencia = (await PonenciasSvc.GetAllAsync()).FirstOrDefault(p => p.Id == _pago.IdPonencia);
+    }
+
+    async Task Imprimir() => await JSRuntime.InvokeVoidAsync("print");
+}
