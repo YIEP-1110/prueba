@@ -1,4 +1,5 @@
 ﻿@page "/admin/congreso"
+@page "/admin/congreso/{IdCongreso}"
 @rendermode InteractiveServer
 @using System.Globalization
 @using Microsoft.AspNetCore.Authorization
@@ -12,6 +13,7 @@
 @inject IParticipantesCrudService ParticipantesSvc
 @inject IProgramaService ProgramaSvc
 
+<p><a href="/admin/congresos">&larr; Todos los congresos</a></p>
 <h3>Datos del congreso</h3>
 
 @if (_error != null)
@@ -27,21 +29,49 @@
 {
     <p>Cargando...</p>
 }
+else if (!_existe)
+{
+    <div class="alert alert-danger">
+        El congreso no existe. <a href="/admin/congresos">Volver a la lista</a>
+    </div>
+}
 else
 {
-    @if (!string.IsNullOrWhiteSpace(_guardado.Titulo))
+    <div class="alert alert-secondary d-flex justify-content-between align-items-center">
+        <div>
+            @if (!string.IsNullOrWhiteSpace(_guardado.Titulo))
+            {
+                <strong>@_guardado.Titulo</strong><br />
+                @if (!string.IsNullOrWhiteSpace(_guardado.Sede))
+                {
+                    <span>Sede general: @_guardado.Sede · </span>
+                }
+                @if (_guardado.FechaInicio.HasValue)
+                {
+                    <span>Del @_guardado.FechaInicio.Value.ToString("dd/MM/yyyy")@(_guardado.FechaFin.HasValue ? " al " + _guardado.FechaFin.Value.ToString("dd/MM/yyyy") : "") · </span>
+                }
+                <span>Cuota: @_guardado.Cuota.ToString("C2", Es)</span>
+            }
+            else
+            {
+                <em>Congreso sin datos todavía</em>
+            }
+        </div>
+        <div class="text-nowrap ms-3">
+            <span class="badge @(_guardado.Publicado ? "bg-success" : "bg-secondary") me-2">
+                @(_guardado.Publicado ? "Publicado" : "Borrador")
+            </span>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="() => Publicar(!_guardado.Publicado)">
+                @(_guardado.Publicado ? "Pasar a borrador" : "Publicar")
+            </button>
+        </div>
+    </div>
+
+    @if (!EsPrincipal)
     {
-        <div class="alert alert-secondary">
-            <strong>@_guardado.Titulo</strong><br />
-            @if (!string.IsNullOrWhiteSpace(_guardado.Sede))
-            {
-                <span>Sede general: @_guardado.Sede · </span>
-            }
-            @if (_guardado.FechaInicio.HasValue)
-            {
-                <span>Del @_guardado.FechaInicio.Value.ToString("dd/MM/yyyy")@(_guardado.FechaFin.HasValue ? " al " + _guardado.FechaFin.Value.ToString("dd/MM/yyyy") : "") · </span>
-            }
-            <span>Cuota: @_guardado.Cuota.ToString("C2", Es)</span>
+        <div class="alert alert-info">
+            Puedes configurar las categorías, sedes y horarios de este congreso. El registro de ponencias
+            todavía no está habilitado para congresos adicionales: por ahora solo funciona en el congreso principal.
         </div>
     }
 
@@ -52,6 +82,10 @@ else
         <div class="mb-2">
             <label class="form-label">Título del congreso</label>
             <InputText class="form-control" @bind-Value="_datos.Titulo" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Descripción (se muestra en el catálogo)</label>
+            <InputTextArea class="form-control" rows="2" maxlength="500" @bind-Value="_datos.Descripcion" />
         </div>
         <div class="mb-2">
             <label class="form-label">Sede general (opcional)</label>
@@ -191,6 +225,8 @@ else
 }
 
 @code {
+    [Parameter] public string? IdCongreso { get; set; }
+
     static readonly CultureInfo Es = new("es-MX");
 
     class FilaCat
@@ -199,6 +235,9 @@ else
         public HorarioCategoria H = new();
     }
 
+    string Id => string.IsNullOrWhiteSpace(IdCongreso) ? CongresoService.IdPrincipal : IdCongreso;
+    bool EsPrincipal => Id == CongresoService.IdPrincipal;
+
     Congreso _datos = new();
     Congreso _guardado = new();
     List<string> _categorias = new();
@@ -206,7 +245,7 @@ else
     List<Ponencia> _ponencias = new();
     Dictionary<string, string> _nombres = new();
     string _nueva = "";
-    bool _cargado;
+    bool _cargado, _existe;
     string? _error, _mensaje;
 
     protected override async Task OnInitializedAsync()
@@ -218,7 +257,10 @@ else
 
     async Task Refrescar(bool inicial = false)
     {
-        var c = await CongresoSvc.GetAsync();
+        var c = await CongresoSvc.GetPorIdAsync(Id);
+        if (c is null) { _existe = false; return; }
+
+        _existe = true;
         if (inicial) _datos = c;
         _guardado = c;
 
@@ -229,7 +271,7 @@ else
             H = c.HorarioDe(x)?.Clonar() ?? new HorarioCategoria()
         });
 
-        _ponencias = await PonenciasSvc.GetAllAsync();
+        _ponencias = EsPrincipal ? await PonenciasSvc.GetAllAsync() : new();
         _nombres = (await ParticipantesSvc.GetAllAsync())
             .Where(p => p.Ponente != null)
             .GroupBy(p => p.Ponente!.IdPonente)
@@ -240,7 +282,6 @@ else
 
     string NombrePonente(string idPonente) => _nombres.TryGetValue(idPonente, out var n) ? n : idPonente;
 
-    // Ponencias de la categoría que ocupan lugar (no rechazadas): primero las que ya tienen hora
     List<Ponencia> PonenciasDe(string c) =>
         _ponencias
             .Where(p => string.Equals(p.Categoria, c, StringComparison.OrdinalIgnoreCase)
@@ -254,9 +295,24 @@ else
         _error = null; _mensaje = null;
         try
         {
-            await CongresoSvc.GuardarDatosAsync(_datos.Titulo, _datos.Sede, _datos.FechaInicio, _datos.FechaFin, _datos.Cuota);
-            _guardado = await CongresoSvc.GetAsync();
+            await CongresoSvc.GuardarDatosAsync(Id, _datos.Titulo, _datos.Sede, _datos.Descripcion,
+                _datos.FechaInicio, _datos.FechaFin, _datos.Cuota);
+            _guardado = await CongresoSvc.GetPorIdAsync(Id) ?? _guardado;
             _mensaje = "Datos del congreso guardados.";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    async Task Publicar(bool valor)
+    {
+        _error = null; _mensaje = null;
+        try
+        {
+            await CongresoSvc.PublicarAsync(Id, valor);
+            _guardado = await CongresoSvc.GetPorIdAsync(Id) ?? _guardado;
+            _mensaje = valor
+                ? "Congreso publicado: ya aparece en el catálogo."
+                : "Congreso en borrador: ya no aparece en el catálogo.";
         }
         catch (Exception ex) { _error = ex.Message; }
     }
@@ -271,11 +327,18 @@ else
         _error = null; _mensaje = null;
         try
         {
-            await CongresoSvc.AgregarCategoriaAsync(_nueva);
+            await CongresoSvc.AgregarCategoriaAsync(Id, _nueva);
             _nueva = "";
             await Refrescar();
         }
         catch (Exception ex) { _error = ex.Message; }
+    }
+
+    async Task<(int Asignadas, int SinLugar)> Sincronizar()
+    {
+        if (!EsPrincipal) return (0, 0);
+        var r = await ProgramaSvc.SincronizarAsync();
+        return (r.Asignadas, r.SinLugar);
     }
 
     async Task GuardarCategoria(string c)
@@ -284,11 +347,12 @@ else
         try
         {
             var f = Fila(c);
-            await CongresoSvc.GuardarCategoriaAsync(c, f.Sede, f.H);
-            var r = await ProgramaSvc.SincronizarAsync();
+            await CongresoSvc.GuardarCategoriaAsync(Id, c, f.Sede, f.H);
+            var r = await Sincronizar();
             await Refrescar();
-            _mensaje = $"«{c}» guardada. Horarios asignados ahora: {r.Asignadas}"
-                     + (r.SinLugar > 0 ? $" · sin horario/lugar: {r.SinLugar}" : "") + ".";
+            _mensaje = $"«{c}» guardada."
+                     + (EsPrincipal ? $" Horarios asignados ahora: {r.Asignadas}"
+                                      + (r.SinLugar > 0 ? $" · sin horario/lugar: {r.SinLugar}" : "") + "." : "");
         }
         catch (Exception ex) { _error = ex.Message; }
     }
@@ -298,10 +362,12 @@ else
         _error = null; _mensaje = null;
         try
         {
-            var r = await ProgramaSvc.SincronizarAsync();
+            var r = await Sincronizar();
             await Refrescar();
-            _mensaje = $"Horarios recalculados. Asignados ahora: {r.Asignadas}"
-                     + (r.SinLugar > 0 ? $" · sin horario/lugar: {r.SinLugar}" : "") + ".";
+            _mensaje = EsPrincipal
+                ? $"Horarios recalculados. Asignados ahora: {r.Asignadas}"
+                  + (r.SinLugar > 0 ? $" · sin horario/lugar: {r.SinLugar}" : "") + "."
+                : "Este congreso todavía no tiene ponencias que asignar.";
         }
         catch (Exception ex) { _error = ex.Message; }
     }
@@ -311,13 +377,16 @@ else
         _error = null; _mensaje = null;
         try
         {
-            _ponencias = await PonenciasSvc.GetAllAsync();   // dato fresco antes de borrar
-            if (_ponencias.Any(p => string.Equals(p.Categoria, c, StringComparison.OrdinalIgnoreCase)))
+            if (EsPrincipal)
             {
-                _error = "No se puede quitar: hay ponencias con esta categoría.";
-                return;
+                _ponencias = await PonenciasSvc.GetAllAsync();  
+                if (_ponencias.Any(p => string.Equals(p.Categoria, c, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _error = "No se puede quitar: hay ponencias con esta categoría.";
+                    return;
+                }
             }
-            await CongresoSvc.QuitarCategoriaAsync(c);
+            await CongresoSvc.QuitarCategoriaAsync(Id, c);
             await Refrescar();
         }
         catch (Exception ex) { _error = ex.Message; }

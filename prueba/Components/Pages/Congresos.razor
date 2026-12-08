@@ -1,0 +1,230 @@
+﻿@page "/congresos"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using System.Globalization
+@using System.Text
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using prueba.Data
+@using prueba.Services
+@inject ICongresoService CongresoSvc
+@inject IParticipantesCrudService ParticipantesSvc
+@inject AuthenticationStateProvider Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Congresos disponibles</PageTitle>
+
+<h3>Congresos disponibles</h3>
+<p class="text-muted">
+    Explora los congresos y busca por nombre, sede o categoría (por ejemplo, «tecnología»).
+</p>
+
+@if (_error != null) { <div class="alert alert-danger">@_error</div> }
+
+@if (!_cargado)
+{
+    <p>Cargando...</p>
+}
+else
+{
+    var resultados = Filtrados;
+
+    <div class="input-group mb-3">
+        <input class="form-control" placeholder="Buscar congreso, sede o categoría..."
+               @bind="_busqueda" @bind:event="oninput" />
+        @if (!string.IsNullOrWhiteSpace(_busqueda))
+        {
+            <button class="btn btn-outline-secondary" type="button" @onclick="Limpiar">Limpiar</button>
+        }
+    </div>
+
+    @if (_categorias.Any())
+    {
+        <div class="mb-3">
+            <span class="text-muted small me-2">Categorías:</span>
+            @foreach (var (nombre, total) in _categorias)
+            {
+                <button type="button"
+                        class="btn btn-sm me-1 mb-1 @(EsFiltro(nombre) ? "btn-primary" : "btn-outline-primary")"
+                        @onclick="() => Buscar(nombre)">
+                    @($"{nombre} ({total})")
+                </button>
+            }
+        </div>
+    }
+
+    @if (!_todos.Any())
+    {
+        <div class="alert alert-info">Por ahora no hay congresos disponibles.</div>
+    }
+    else if (!resultados.Any())
+    {
+        <div class="alert alert-warning">
+            No hay congresos que coincidan con «@_busqueda.Trim()».
+            <button class="btn btn-sm btn-outline-secondary ms-2" @onclick="Limpiar">Ver todos</button>
+        </div>
+    }
+    else
+    {
+        <p class="text-muted">
+            @resultados.Count congreso(s)@(string.IsNullOrWhiteSpace(_busqueda) ? "" : $" para «{_busqueda.Trim()}»")
+        </p>
+
+        <div class="row row-cols-1 row-cols-lg-2 g-3">
+            @foreach (var c in resultados)
+            {
+                <div class="col">
+                    <div class="card h-100">
+                        <div class="card-body">
+                            <h5 class="card-title">@c.Titulo</h5>
+                            <p class="text-muted mb-2">
+                                @Fechas(c)
+                                @if (!string.IsNullOrWhiteSpace(c.Sede)) { <span> · @c.Sede</span> }
+                            </p>
+
+                            @if (!string.IsNullOrWhiteSpace(c.Descripcion))
+                            {
+                                <p class="card-text">@c.Descripcion</p>
+                            }
+
+                            <p class="mb-2">
+                                @if (c.Categorias.Any())
+                                {
+                                    @foreach (var cat in c.Categorias)
+                                    {
+                                        <span class="badge me-1 @(CoincideCategoria(cat) ? "bg-primary" : "bg-secondary")">@cat</span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="text-muted small">Categorías por definir</span>
+                                }
+                            </p>
+
+                            <p class="mb-2">
+                                <strong>Cuota:</strong>
+                                @(c.Cuota > 0 ? "$" + c.Cuota.ToString("N2", CultureInfo.InvariantCulture) + " MXN" : "Por definir")
+                            </p>
+
+                            @if (c.Categorias.Any())
+                            {
+                                <details>
+                                    <summary class="small">Ver sede y horario por categoría</summary>
+                                    <ul class="small mt-2 mb-0">
+                                        @foreach (var cat in c.Categorias)
+                                        {
+                                            <li><strong>@cat:</strong> @(c.SedeDe(cat) ?? "sede por definir") · @Horario(c, cat)</li>
+                                        }
+                                    </ul>
+                                </details>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+    List<Congreso> _todos = new();
+    List<(string Nombre, int Total)> _categorias = new();
+    string _busqueda = "";
+    bool _cargado;
+    string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var estado = await Auth.GetAuthenticationStateAsync();
+            if (!estado.User.IsInRole("administrador"))
+            {
+                var idUsuario = estado.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+                var tieneDatos = !string.IsNullOrWhiteSpace(idUsuario)
+                    && await ParticipantesSvc.GetByUsuarioAsync(idUsuario) is not null;
+                if (!tieneDatos)
+                {
+                    Navigation.NavigateTo("/mi-participante");
+                    return;
+                }
+            }
+
+            _todos = (await CongresoSvc.GetTodosAsync()).Where(Disponible).ToList();
+
+            _categorias = _todos
+                .SelectMany(c => c.Categorias
+                    .Select(x => (Clave: Norm(x), Nombre: x, c.Id))
+                    .DistinctBy(t => t.Clave))
+                .GroupBy(t => t.Clave)
+                .Select(g => (Nombre: g.First().Nombre, Total: g.Count()))
+                .OrderBy(t => t.Nombre, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        _cargado = true;
+    }
+
+    static bool Disponible(Congreso c)
+    {
+        if (!c.Publicado || string.IsNullOrWhiteSpace(c.Titulo)) return false;
+        var fin = c.FechaFin ?? c.FechaInicio;
+        return !fin.HasValue || fin.Value.Date >= DateTime.Today;
+    }
+
+    static string Norm(string? s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return "";
+        var sb = new StringBuilder();
+        foreach (var ch in s.Normalize(NormalizationForm.FormD))
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark)
+                sb.Append(ch);
+        return sb.ToString().Normalize(NormalizationForm.FormC).ToLowerInvariant().Trim();
+    }
+
+    string[] Terminos => Norm(_busqueda).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+    List<Congreso> Filtrados
+    {
+        get
+        {
+            var terminos = Terminos;
+            if (terminos.Length == 0) return _todos;
+
+            return _todos.Where(c =>
+            {
+                var texto = Norm($"{c.Titulo} {c.Descripcion} {c.Sede} {string.Join(" ", c.Categorias)} {string.Join(" ", c.Sedes.Values)}");
+                return terminos.All(t => texto.Contains(t));
+            }).ToList();
+        }
+    }
+
+    bool CoincideCategoria(string categoria)
+    {
+        var terminos = Terminos;
+        if (terminos.Length == 0) return false;
+        var n = Norm(categoria);
+        return terminos.Any(t => n.Contains(t));
+    }
+
+    bool EsFiltro(string nombre) => Norm(_busqueda) == Norm(nombre);
+
+    void Buscar(string nombre) => _busqueda = EsFiltro(nombre) ? "" : nombre; 
+
+    void Limpiar() => _busqueda = "";
+
+    static string Fechas(Congreso c) =>
+        c.FechaInicio.HasValue
+            ? c.FechaInicio.Value.ToString("dd/MM/yyyy")
+                + (c.FechaFin.HasValue && c.FechaFin.Value.Date != c.FechaInicio.Value.Date
+                    ? " al " + c.FechaFin.Value.ToString("dd/MM/yyyy") : "")
+            : "Fechas por definir";
+
+    static string Horario(Congreso c, string categoria)
+    {
+        var h = c.HorarioDe(categoria);
+        return h is { Fecha: not null }
+            ? $"{h.Fecha.Value:dd/MM/yyyy} {h.HoraInicio} - {h.HoraFin}"
+            : "horario por definir";
+    }
+}

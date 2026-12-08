@@ -1,7 +1,22 @@
 ﻿@page "/"
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Inicio</PageTitle>
 
-<h1>¡Hola, Mundo    !</h1>
+<h1>Congresos</h1>
+<p class="lead">
+    Consulta los congresos disponibles, registra tu participación y envía tus ponencias.
+</p>
 
-Bienvenido a tu app Blazor!.
+<AuthorizeView>
+    <Authorized>
+        <a class="btn btn-primary btn-lg" href="/congresos">Ver congresos disponibles</a>
+        <AuthorizeView Roles="administrador" Context="admin">
+            <a class="btn btn-outline-secondary btn-lg ms-2" href="/admin/congresos">Administrar congresos</a>
+        </AuthorizeView>
+    </Authorized>
+    <NotAuthorized>
+        <p>Inicia sesión o crea una cuenta para ver los congresos disponibles.</p>
+        <a class="btn btn-primary btn-lg" href="/login">Iniciar sesión</a>
+        <a class="btn btn-outline-primary btn-lg ms-2" href="/registro">Registrarme</a>
+    </NotAuthorized>
+</AuthorizeView>

@@ -84,6 +84,11 @@ public class Congreso
     [JsonProperty("horarios")]
     public Dictionary<string, HorarioCategoria> Horarios { get; set; } = new();
 
+    [JsonProperty("descripcion")]
+    [StringLength(500)]
+    public string Descripcion { get; set; } = "";
+    [JsonProperty("publicado")]
+    public bool Publicado { get; set; } = true;
     public string? SedeDe(string? categoria)
     {
         if (string.IsNullOrWhiteSpace(categoria)) return null;

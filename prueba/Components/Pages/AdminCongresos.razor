@@ -1,0 +1,171 @@
+﻿@page "/admin/congresos"
+@rendermode InteractiveServer
+@using System.Globalization
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@using prueba.Data
+@using prueba.Services
+@attribute [Authorize(Roles = "administrador")]
+@inject ICongresoService CongresoSvc
+@inject NavigationManager Navigation
+
+<h3>Congresos</h3>
+<p class="text-muted">
+    Crea y administra los congresos. Solo los <strong>publicados</strong> y vigentes aparecen en el catálogo de los usuarios.
+</p>
+
+@if (_error != null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+@if (_mensaje != null)
+{
+    <div class="alert alert-success">@_mensaje</div>
+}
+
+<div class="input-group mb-4" style="max-width: 640px;">
+    <input class="form-control" placeholder="Título del nuevo congreso" maxlength="200"
+           @bind="_nuevo" @bind:event="oninput" @onkeydown="Tecla" />
+    <button class="btn btn-primary" type="button" @onclick="Crear">Crear congreso</button>
+</div>
+
+@if (!_cargado)
+{
+    <p>Cargando...</p>
+}
+else if (!_lista.Any())
+{
+    <p>Aún no hay congresos.</p>
+}
+else
+{
+    <table class="table table-striped align-middle">
+        <thead>
+            <tr>
+                <th>Congreso</th>
+                <th>Fechas</th>
+                <th>Sede</th>
+                <th>Categorías</th>
+                <th>Cuota</th>
+                <th>Estado</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var c in _lista)
+            {
+                var est = Estado(c);
+                var principal = c.Id == CongresoService.IdPrincipal;
+                <tr>
+                    <td>
+                        <strong>@(string.IsNullOrWhiteSpace(c.Titulo) ? "(sin título)" : c.Titulo)</strong>
+                        @if (principal)
+                        {
+                            <span class="badge bg-info text-dark ms-1">Principal</span>
+                        }
+                    </td>
+                    <td>@Fechas(c)</td>
+                    <td>@(string.IsNullOrWhiteSpace(c.Sede) ? "-" : c.Sede)</td>
+                    <td>@c.Categorias.Count</td>
+                    <td>@(c.Cuota > 0 ? "$" + c.Cuota.ToString("N2", CultureInfo.InvariantCulture) : "-")</td>
+                    <td><span class="badge @est.Clase">@est.Texto</span></td>
+                    <td class="text-nowrap">
+                        <a class="btn btn-sm btn-primary" href="/admin/congreso/@c.Id">Administrar</a>
+                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => Publicar(c, !c.Publicado)">
+                            @(c.Publicado ? "Pasar a borrador" : "Publicar")
+                        </button>
+                        @if (!principal)
+                        {
+                            @if (_confirmarId == c.Id)
+                            {
+                                <button class="btn btn-sm btn-danger" @onclick="() => Eliminar(c)">Confirmar</button>
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => _confirmarId = null">Cancelar</button>
+                            }
+                            else
+                            {
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => _confirmarId = c.Id">Eliminar</button>
+                            }
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    List<Congreso> _lista = new();
+    string _nuevo = "";
+    string? _confirmarId;
+    bool _cargado;
+    string? _error, _mensaje;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _lista = await CongresoSvc.GetTodosAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+        _cargado = true;
+    }
+
+    static bool Finalizado(Congreso c)
+    {
+        var fin = c.FechaFin ?? c.FechaInicio;
+        return fin.HasValue && fin.Value.Date < DateTime.Today;
+    }
+
+    static (string Texto, string Clase) Estado(Congreso c) =>
+        !c.Publicado ? ("Borrador", "bg-secondary")
+        : Finalizado(c) ? ("Finalizado", "bg-dark")
+        : ("Publicado", "bg-success");
+
+    static string Fechas(Congreso c) =>
+        c.FechaInicio.HasValue
+            ? c.FechaInicio.Value.ToString("dd/MM/yyyy")
+                + (c.FechaFin.HasValue && c.FechaFin.Value.Date != c.FechaInicio.Value.Date
+                    ? " al " + c.FechaFin.Value.ToString("dd/MM/yyyy") : "")
+            : "-";
+
+    async Task Tecla(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await Crear();
+    }
+
+    async Task Crear()
+    {
+        _error = null; _mensaje = null;
+        try
+        {
+            var c = await CongresoSvc.CrearAsync(_nuevo);
+            _nuevo = "";
+            Navigation.NavigateTo($"/admin/congreso/{c.Id}");   // directo a configurarlo
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    async Task Publicar(Congreso c, bool valor)
+    {
+        _error = null; _mensaje = null;
+        try
+        {
+            await CongresoSvc.PublicarAsync(c.Id, valor);
+            _lista = await CongresoSvc.GetTodosAsync();
+            _mensaje = valor
+                ? $"«{c.Titulo}» publicado: ya aparece en el catálogo."
+                : $"«{c.Titulo}» pasó a borrador: ya no aparece en el catálogo.";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    async Task Eliminar(Congreso c)
+    {
+        _error = null; _mensaje = null;
+        try
+        {
+            await CongresoSvc.EliminarAsync(c.Id);
+            _confirmarId = null;
+            _lista = await CongresoSvc.GetTodosAsync();
+            _mensaje = $"«{c.Titulo}» eliminado.";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+}

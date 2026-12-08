@@ -102,7 +102,8 @@ app.UseAntiforgery();
 
 app.MapStaticAssets();
 
-app.MapPost("/account/login", async (HttpRequest request, IUsuariosService usuarios, HttpContext http, IAntiforgery antiforgery) =>
+app.MapPost("/account/login", async (HttpRequest request, IUsuariosService usuarios,
+    IParticipantesCrudService participantes, HttpContext http, IAntiforgery antiforgery) =>
 {
     await antiforgery.ValidateRequestAsync(http);
     var form = await request.ReadFormAsync();
@@ -125,20 +126,10 @@ app.MapPost("/account/login", async (HttpRequest request, IUsuariosService usuar
         new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme)),
         new AuthenticationProperties { IsPersistent = true });
 
-    return Results.Redirect(usuario.Rol.Tipo == "administrador" ? "/" : "/mi-participante");
-});
+    if (usuario.Rol.Tipo == "administrador") return Results.Redirect("/");
 
-app.MapPost("/account/register", async (HttpRequest request, IUsuariosService usuarios, HttpContext http, IAntiforgery antiforgery) =>
-{
-    await antiforgery.ValidateRequestAsync(http);
-    var form = await request.ReadFormAsync();
-    var resultado = await usuarios.RegistrarParticipanteAsync(
-        form["correo"].ToString(), form["contraseña"].ToString(), form["rol"].ToString());
-
-    if (!resultado.Creado)
-        return Results.Redirect($"/registro?error={Uri.EscapeDataString(resultado.Error ?? "No se pudo completar el registro.")}");
-
-    return Results.Redirect("/login?registro=true");
+    var tieneDatos = await participantes.GetByUsuarioAsync(usuario.IdUsuario) is not null;
+    return Results.Redirect(tieneDatos ? "/congresos" : "/mi-participante");
 });
 
 app.MapPost("/account/logout", async (HttpContext http, IAntiforgery antiforgery) =>

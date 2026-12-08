@@ -70,7 +70,9 @@
     private async Task Guardar()
     {
         _participante.IdUsuarios = _idUsuario;
-        if (_esNuevo)
+        var eraNuevo = _esNuevo;
+
+        if (eraNuevo)
         {
             await ParticipantesSvc.CreateAsync(_participante);
             _esNuevo = false;
@@ -80,6 +82,13 @@
             await ParticipantesSvc.UpdateAsync(_participante);
         }
 
-        Navigation.NavigateTo("/", forceLoad: true);
+        if (eraNuevo)
+        {
+            Navigation.NavigateTo("/congresos", forceLoad: true);
+        }
+        else
+        {
+            _guardado = true;
+        }
     }
 }

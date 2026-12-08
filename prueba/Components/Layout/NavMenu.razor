@@ -1,6 +1,6 @@
 ﻿<div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
-        <a class="navbar-brand" href="">@(string.IsNullOrWhiteSpace(_tituloCongreso) ? "Congreso" : _tituloCongreso)</a>
+        <a class="navbar-brand" href="">Congresos</a>
     </div>
 </div>
 
@@ -12,34 +12,29 @@
             <Authorized Context="authContext">
                 @if (authContext.User.IsInRole("administrador") || _datosGuardados)
                 {
-                    <div class="nav-item px-3"><NavLink class="nav-link" href="">Home</NavLink></div>
+                    <div class="nav-item px-3"><NavLink class="nav-link" href="" Match="NavLinkMatch.All">Home</NavLink></div>
+                    <div class="nav-item px-3"><NavLink class="nav-link" href="congresos">Congresos disponibles</NavLink></div>
+
                     <AuthorizeView Roles="ponente,ambos">
                         <div class="nav-item px-3"><NavLink class="nav-link" href="ponencias">Registrar ponencia</NavLink></div>
                         <div class="nav-item px-3"><NavLink class="nav-link" href="mis-ponencias">Consultar ponencias</NavLink></div>
+                        <div class="nav-item px-3"><NavLink class="nav-link" href="mi-pago">Mi pago</NavLink></div>
+                        <div class="nav-item px-3"><NavLink class="nav-link" href="mi-presentacion">Mi hora y sede</NavLink></div>
                     </AuthorizeView>
                     <AuthorizeView Roles="asistente,ambos">
                         <div class="nav-item px-3"><NavLink class="nav-link" href="mi-participante">Mis datos</NavLink></div>
                         <div class="nav-item px-3"><NavLink class="nav-link" href="programa">Programa de congresos</NavLink></div>
                         <div class="nav-item px-3"><NavLink class="nav-link" href="mis-actividades">Actividades inscritas</NavLink></div>
-                        <div class="nav-item px-3"><NavLink class="nav-link" href="mi-pago">Mi pago</NavLink></div>
-                        <div class="nav-item px-3"><NavLink class="nav-link" href="mi-presentacion">Mi hora y sede</NavLink></div>
                     </AuthorizeView>
                     <AuthorizeView Roles="ponente">
                         <div class="nav-item px-3"><NavLink class="nav-link" href="mi-participante">Mis datos</NavLink></div>
                     </AuthorizeView>
                     <AuthorizeView Roles="administrador" Context="roleContext">
-                        <div class="nav-item px-3">
-                            <NavLink class="nav-link" href="participantescrud">Participantes</NavLink>
-                        </div>
-                        <div class="nav-item px-3">
-                            <NavLink class="nav-link" href="ponentes">Ponentes</NavLink>
-                        </div>
-                        <div class="nav-item px-3">
-                            <NavLink class="nav-link" href="admin/ponencias">Admin: revisar ponencias</NavLink>
-                        </div>
-                        <div class="nav-item px-3">
-                            <NavLink class="nav-link" href="admin/congreso">Congreso</NavLink>
-                        </div>
+                        <div class="nav-item px-3"><NavLink class="nav-link" href="admin/congresos">Admin: congresos</NavLink></div>
+                        <div class="nav-item px-3"><NavLink class="nav-link" href="participantescrud">Participantes</NavLink></div>
+                        <div class="nav-item px-3"><NavLink class="nav-link" href="ponentes">Ponentes</NavLink></div>
+                        <div class="nav-item px-3"><NavLink class="nav-link" href="admin/ponencias">Admin: revisar ponencias</NavLink></div>
+                        <div class="nav-item px-3"><NavLink class="nav-link" href="admin/pagos">Admin: pagos</NavLink></div>
                     </AuthorizeView>
                 }
                 else
@@ -63,16 +58,12 @@
 
 @code {
     [Inject] private prueba.Services.IParticipantesCrudService ParticipantesSvc { get; set; } = default!;
-    [Inject] private prueba.Services.ICongresoService CongresoSvc { get; set; } = default!;
     [Inject] private AuthenticationStateProvider AuthenticationStateProvider { get; set; } = default!;
 
     private bool _datosGuardados;
-    private string _tituloCongreso = "";                                                        
 
     protected override async Task OnInitializedAsync()
     {
-        try { _tituloCongreso = (await CongresoSvc.GetAsync()).Titulo; } catch { }            
-
         var estado = await AuthenticationStateProvider.GetAuthenticationStateAsync();
         if (estado.User.Identity?.IsAuthenticated != true || estado.User.IsInRole("administrador"))
         {
@@ -85,4 +76,3 @@
             && await ParticipantesSvc.GetByUsuarioAsync(idUsuario) is not null;
     }
 }
-
