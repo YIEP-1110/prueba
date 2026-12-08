@@ -1,0 +1,153 @@
+﻿@page "/admin/agregar-administrador"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "administrador")]
+@using prueba.Data
+@using prueba.Services
+@inject IUsuariosService UsuariosSvc
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Administradores</PageTitle>
+
+<h3 class="mb-1">Administradores</h3>
+<p class="text-muted mb-4">Agrega administradores y cambia el correo o la contraseña de cualquier usuario.</p>
+
+@if (_mensaje != "")
+{
+    <div class="alert alert-@_claseAlerta shadow-sm">@_mensaje</div>
+}
+
+<div class="row g-4">
+    <div class="col-lg-5">
+
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-primary-subtle text-primary-emphasis fw-bold">Agregar administrador</div>            <div class="card-body">
+                <input class="form-control mb-3" type="email" placeholder="Correo" @bind="_correo" />
+                <input class="form-control mb-1" type="password" placeholder="Contraseña" @bind="_password" />
+                <div class="form-text mb-3">La contraseña solo se usa si la cuenta es nueva.</div>
+                <div class="d-grid">
+                    <button class="btn btn-primary" @onclick="Agregar">Agregar</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm">
+        <div class="card-header bg-warning-subtle text-warning-emphasis fw-bold">Cambiar correo o contraseña</div>            <div class="card-body">
+                <input class="form-control mb-3" type="email" placeholder="Correo actual" @bind="_cambioCorreoActual" />
+                <input class="form-control mb-3" type="email" placeholder="Nuevo correo (opcional)" @bind="_cambioCorreoNuevo" />
+                <input class="form-control mb-3" type="password" placeholder="Nueva contraseña (opcional)" @bind="_cambioPassword" />
+                <div class="d-grid">
+                    <button class="btn btn-warning" @onclick="CambiarDatos">Guardar cambios</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="col-lg-7">
+        <div class="card shadow-sm">
+            <div class="card-header bg-dark text-white fw-bold">
+                Administradores actuales <span class="badge bg-secondary ms-2">@_admins.Count</span>
+            </div>
+            <div class="card-body p-0">
+                <table class="table table-hover align-middle mb-0">
+                    <tbody>
+                        @foreach (var admin in _admins)
+                        {
+                            <tr>
+                                <td class="ps-3">@admin.Correo</td>
+                                <td class="text-end pe-3">
+                                    @if (admin.Correo.ToLower() == "admin1110@gmail.com")
+                                    {
+                                        <span class="badge bg-success">Permanente</span>
+                                    }
+                                    else if (admin.Correo == _miCorreo)
+                                    {
+                                        <span class="badge bg-info text-dark">Tú</span>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-sm btn-outline-danger"
+                                                @onclick="() => Quitar(admin.Correo)">
+                                            Quitar
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+@code {
+    private string _correo = "";
+    private string _password = "";
+    private string _miCorreo = "";
+    private string _mensaje = "";
+    private string _claseAlerta = "success";
+    private List<Usuario> _admins = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var estado = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        _miCorreo = estado.User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value ?? "";
+        _admins = await UsuariosSvc.ListarAdministradoresAsync();
+    }
+
+    private async Task Agregar()
+    {
+        var resultado = await UsuariosSvc.AgregarAdministradorAsync(_correo, _password);
+
+        if (!resultado.Ok)
+        {
+            _mensaje = resultado.Error ?? "No se pudo agregar.";
+            _claseAlerta = "danger";
+            return;
+        }
+
+        _mensaje = "Administrador agregado correctamente.";
+        _claseAlerta = "success";
+        _correo = "";
+        _password = "";
+        _admins = await UsuariosSvc.ListarAdministradoresAsync();
+    }
+
+    private async Task Quitar(string correo)
+    {
+        if (correo.ToLower() == "admin1110@gmail.com")
+        {
+            _mensaje = "Ese administrador es permanente y no se puede quitar.";
+            _claseAlerta = "warning";
+            return;
+        }
+
+        await UsuariosSvc.QuitarAdministradorAsync(correo);
+        _mensaje = "Se quitó el rol de administrador a " + correo;
+        _claseAlerta = "success";
+        _admins = await UsuariosSvc.ListarAdministradoresAsync();
+    }
+
+    private string _cambioCorreoActual = "";
+    private string _cambioCorreoNuevo = "";
+    private string _cambioPassword = "";
+
+    private async Task CambiarDatos()
+    {
+        var resultado = await UsuariosSvc.CambiarDatosUsuarioAsync(_cambioCorreoActual, _cambioCorreoNuevo, _cambioPassword);
+
+        if (!resultado.Ok)
+        {
+            _mensaje = resultado.Error ?? "No se pudo guardar.";
+            _claseAlerta = "danger";
+            return;
+        }
+
+        _mensaje = "Los datos se actualizaron correctamente.";
+        _claseAlerta = "success";
+        _cambioCorreoActual = "";
+        _cambioCorreoNuevo = "";
+        _cambioPassword = "";
+        _admins = await UsuariosSvc.ListarAdministradoresAsync();
+    }
+}

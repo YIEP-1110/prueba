@@ -4,6 +4,7 @@
     </div>
 </div>
 
+
 <input type="checkbox" title="Navigation menu" class="navbar-toggler" />
 
 <div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
@@ -30,11 +31,13 @@
                         <div class="nav-item px-3"><NavLink class="nav-link" href="mi-participante">Mis datos</NavLink></div>
                     </AuthorizeView>
                     <AuthorizeView Roles="administrador" Context="roleContext">
-                        <div class="nav-item px-3"><NavLink class="nav-link" href="admin/congresos">Admin: congresos</NavLink></div>
+                        <div class="nav-section px-3">Administración</div>
+                        <div class="nav-item px-3"><NavLink class="nav-link" href="admin/congresos">Congresos</NavLink></div>
+                        <div class="nav-item px-3"><NavLink class="nav-link" href="admin/ponencias">Revisar ponencias</NavLink></div>
+                        <div class="nav-item px-3"><NavLink class="nav-link" href="admin/pagos">Pagos</NavLink></div>
                         <div class="nav-item px-3"><NavLink class="nav-link" href="participantescrud">Participantes</NavLink></div>
                         <div class="nav-item px-3"><NavLink class="nav-link" href="ponentes">Ponentes</NavLink></div>
-                        <div class="nav-item px-3"><NavLink class="nav-link" href="admin/ponencias">Admin: revisar ponencias</NavLink></div>
-                        <div class="nav-item px-3"><NavLink class="nav-link" href="admin/pagos">Admin: pagos</NavLink></div>
+                        <div class="nav-item px-3"><NavLink class="nav-link" href="admin/agregar-administrador">Administradores</NavLink></div>
                     </AuthorizeView>
                 }
                 else

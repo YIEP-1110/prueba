@@ -2,21 +2,51 @@
 
 <PageTitle>Inicio</PageTitle>
 
-<h1>Congresos</h1>
-<p class="lead">
-    Consulta los congresos disponibles, registra tu participación y envía tus ponencias.
-</p>
+<div class="bg-light rounded-4 shadow-sm p-5 mb-4">
+    <h1 class="display-5">Congresos</h1>
+    <hr class="w-25 border-warning border-3 opacity-100">
+    <p class="lead text-secondary mb-4">
+        Consulta los congresos disponibles, registra tu participación y envía tus ponencias.
+    </p>
 
-<AuthorizeView>
-    <Authorized>
-        <a class="btn btn-primary btn-lg" href="/congresos">Ver congresos disponibles</a>
-        <AuthorizeView Roles="administrador" Context="admin">
-            <a class="btn btn-outline-secondary btn-lg ms-2" href="/admin/congresos">Administrar congresos</a>
-        </AuthorizeView>
-    </Authorized>
-    <NotAuthorized>
-        <p>Inicia sesión o crea una cuenta para ver los congresos disponibles.</p>
-        <a class="btn btn-primary btn-lg" href="/login">Iniciar sesión</a>
-        <a class="btn btn-outline-primary btn-lg ms-2" href="/registro">Registrarme</a>
-    </NotAuthorized>
-</AuthorizeView>
+    <AuthorizeView>
+        <Authorized>
+            <a class="btn btn-dark btn-lg" href="/congresos">Ver congresos disponibles</a>
+            <AuthorizeView Roles="administrador" Context="admin">
+                <a class="btn btn-outline-dark btn-lg ms-2" href="/admin/congresos">Administrar congresos</a>
+            </AuthorizeView>
+        </Authorized>
+        <NotAuthorized>
+            <p class="text-muted">Inicia sesión o crea una cuenta para ver los congresos disponibles.</p>
+            <a class="btn btn-dark btn-lg" href="/login">Iniciar sesión</a>
+            <a class="btn btn-outline-dark btn-lg ms-2" href="/registro">Registrarme</a>
+        </NotAuthorized>
+    </AuthorizeView>
+</div>
+
+<div class="row g-4">
+    <div class="col-md-4">
+        <div class="card h-100 shadow-sm border-0 border-top border-3 border-warning">
+            <div class="card-body">
+                <h5 class="card-title">Consulta</h5>
+                <p class="card-text text-muted">Explora los congresos disponibles y su programa de actividades.</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card h-100 shadow-sm border-0 border-top border-3 border-warning">
+            <div class="card-body">
+                <h5 class="card-title">Participa</h5>
+                <p class="card-text text-muted">Registra tus datos y obtén tu gafete como asistente o ponente.</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card h-100 shadow-sm border-0 border-top border-3 border-warning">
+            <div class="card-body">
+                <h5 class="card-title">Presenta</h5>
+                <p class="card-text text-muted">Envía tus ponencias y consulta tu horario y sede.</p>
+            </div>
+        </div>
+    </div>
+</div>

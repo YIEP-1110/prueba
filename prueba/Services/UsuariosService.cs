@@ -9,6 +9,10 @@ public interface IUsuariosService
     Task<Usuario?> BuscarPorCorreoAsync(string correo);
     Task<ResultadoAutenticacion> AutenticarAsync(string correo, string contraseña);
     Task<(bool Creado, string? Error)> RegistrarParticipanteAsync(string correo, string contraseña, string rol);
+    Task<List<Usuario>> ListarAdministradoresAsync();
+    Task<(bool Ok, string? Error)> AgregarAdministradorAsync(string correo, string contraseña);
+    Task QuitarAdministradorAsync(string correo);
+    Task<(bool Ok, string? Error)> CambiarDatosUsuarioAsync(string correoActual, string nuevoCorreo, string nuevaContraseña);
 }
 
 public sealed class UsuariosService : IUsuariosService
@@ -92,6 +96,108 @@ public sealed class UsuariosService : IUsuariosService
         return (true, null);
     }
 
+    public async Task<List<Usuario>> ListarAdministradoresAsync()
+    {
+        var lista = new List<Usuario>();
+        var iterator = _container.GetItemQueryIterator<Usuario>(
+            new QueryDefinition("SELECT * FROM c WHERE c.rol.tipo = 'administrador'"));
+
+        while (iterator.HasMoreResults)
+        {
+            var response = await iterator.ReadNextAsync();
+            lista.AddRange(response.Resource);
+        }
+        return lista;
+    }
+
+    public async Task<(bool Ok, string? Error)> AgregarAdministradorAsync(string correo, string contraseña)
+    {
+        correo = NormalizarCorreo(correo);
+        if (string.IsNullOrWhiteSpace(correo) || !correo.Contains('@'))
+            return (false, "Introduce un correo electrónico válido.");
+
+        var usuario = await BuscarPorCorreoAsync(correo);
+
+        if (usuario is null)
+        {
+            if (contraseña.Length < 8)
+                return (false, "La contraseña debe tener al menos 8 caracteres.");
+
+            usuario = new Usuario
+            {
+                Correo = correo,
+                PasswordHash = CrearHash(contraseña),
+                Rol = new RolUsuario { IdRoles = 1, Tipo = "administrador" }
+            };
+            await _container.CreateItemAsync(usuario, new PartitionKey(usuario.Correo));
+            return (true, null);
+        }
+
+        if (usuario.Rol.Tipo == "administrador")
+            return (false, "Ese usuario ya es administrador.");
+
+        usuario.Rol = new RolUsuario { IdRoles = 1, Tipo = "administrador" };
+        await _container.ReplaceItemAsync(usuario, usuario.Id, new PartitionKey(usuario.Correo));
+        return (true, null);
+    }
+
+    public async Task QuitarAdministradorAsync(string correo)
+    {
+        if (NormalizarCorreo(correo) == "admin1110@gmail.com")
+            return; 
+
+        var usuario = await BuscarPorCorreoAsync(correo);
+        if (usuario is null) return;
+
+        usuario.Rol = new RolUsuario { IdRoles = 3, Tipo = "asistente" };
+        await _container.ReplaceItemAsync(usuario, usuario.Id, new PartitionKey(usuario.Correo));
+    }
+    public async Task<(bool Ok, string? Error)> CambiarDatosUsuarioAsync(string correoActual, string nuevoCorreo, string nuevaContraseña)
+    {
+        correoActual = NormalizarCorreo(correoActual ?? "");
+        nuevoCorreo = NormalizarCorreo(nuevoCorreo ?? "");
+        nuevaContraseña = nuevaContraseña ?? "";
+
+        var usuario = await BuscarPorCorreoAsync(correoActual);
+        if (usuario is null)
+            return (false, "No existe un usuario con ese correo.");
+
+        bool cambiaCorreo = nuevoCorreo != "" && nuevoCorreo != correoActual;
+        bool cambiaPass = nuevaContraseña != "";
+
+        if (!cambiaCorreo && !cambiaPass)
+            return (false, "Escribe un nuevo correo o una nueva contraseña.");
+
+        if (cambiaPass && nuevaContraseña.Length < 8)
+            return (false, "La contraseña debe tener al menos 8 caracteres.");
+
+        if (cambiaCorreo)
+        {
+            if (correoActual == "admin1110@gmail.com")
+                return (false, "El correo del administrador permanente no se puede cambiar.");
+            if (!nuevoCorreo.Contains('@'))
+                return (false, "Introduce un correo electrónico válido.");
+            if (await BuscarPorCorreoAsync(nuevoCorreo) is not null)
+                return (false, "Ya existe un usuario con ese correo.");
+        }
+
+        if (cambiaPass)
+            usuario.PasswordHash = CrearHash(nuevaContraseña);
+
+        if (cambiaCorreo)
+        {
+            var correoViejo = usuario.Correo;
+            usuario.Correo = nuevoCorreo;
+            await _container.CreateItemAsync(usuario, new PartitionKey(usuario.Correo));
+            await _container.DeleteItemAsync<Usuario>(usuario.Id, new PartitionKey(correoViejo));
+        }
+        else
+        {
+            await _container.ReplaceItemAsync(usuario, usuario.Id, new PartitionKey(usuario.Correo));
+        }
+
+        return (true, null);
+    }
     private static string NormalizarCorreo(string correo) => correo.Trim().ToLowerInvariant();
 
     private static string CrearHash(string contraseña)

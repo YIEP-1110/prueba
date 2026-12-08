@@ -3,6 +3,9 @@
 @attribute [Authorize(Roles = "ponente,asistente,ambos")]
 @using prueba.Data
 @using prueba.Services
+@using QuestPDF.Fluent
+@using QuestPDF.Helpers
+@using QuestPDF.Infrastructure
 @inject IParticipantesCrudService ParticipantesSvc
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject NavigationManager Navigation
@@ -17,43 +20,62 @@
     <div class="alert alert-success">Tus datos se guardaron correctamente.</div>
 }
 
-<EditForm Model="_participante" OnValidSubmit="Guardar" class="card card-body col-md-7">
-    <DataAnnotationsValidator />
-    <div class="mb-3">
-        <label class="form-label">Nombre</label>
-        <InputText class="form-control" @bind-Value="_participante.Nombre" />
+<div class="row">
+    <div class="col-md-6">
+        <EditForm Model="_participante" OnValidSubmit="Guardar" class="card card-body">
+            <DataAnnotationsValidator />
+            <div class="mb-3">
+                <label class="form-label">Nombre</label>
+                <InputText class="form-control" @bind-Value="_participante.Nombre" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Apellido paterno</label>
+                <InputText class="form-control" @bind-Value="_participante.Apellido_paterno" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Apellido materno</label>
+                <InputText class="form-control" @bind-Value="_participante.Apellido_materno" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Teléfono</label>
+                <InputText class="form-control" @bind-Value="_participante.Telefono" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Institución</label>
+                <InputText class="form-control" @bind-Value="_participante.Institucion" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Rol registrado</label>
+                <input class="form-control" value="@_participante.Tipo_participacion" disabled />
+            </div>
+            <button class="btn btn-primary" type="submit">Guardar mis datos</button>
+        </EditForm>
     </div>
-    <div class="mb-3">
-        <label class="form-label">Apellido paterno</label>
-        <InputText class="form-control" @bind-Value="_participante.Apellido_paterno" />
-    </div>
-    <div class="mb-3">
-        <label class="form-label">Apellido materno</label>
-        <InputText class="form-control" @bind-Value="_participante.Apellido_materno" />
-    </div>
-    <div class="mb-3">
-        <label class="form-label">Teléfono</label>
-        <InputText class="form-control" @bind-Value="_participante.Telefono" />
-    </div>
-    <div class="mb-3">
-        <label class="form-label">Institución</label>
-        <InputText class="form-control" @bind-Value="_participante.Institucion" />
-    </div>
-    <div class="mb-3">
-        <label class="form-label">Rol registrado</label>
-        <input class="form-control" value="@_participante.Tipo_participacion" disabled />
-    </div>
-    <button class="btn btn-primary" type="submit">Guardar mis datos</button>
-</EditForm>
 
+    @if (!_esNuevo && _pdfBase64 != "")
+    {
+        <div class="col-md-6">
+            <div class="card card-body">
+                <h3>Descarga tu gafete para acceder a tu evento.</h3>
+                <a class="btn btn-success mb-2" download="gafete.pdf"
+                   href="data:application/pdf;base64,@_pdfBase64">Descargar gafete (PDF)</a>
+                <iframe src="data:application/pdf;base64,@_pdfBase64"
+                        style="width:100%; height:500px; border:1px solid #ccc;"></iframe>
+            </div>
+        </div>
+    }
+</div>
 @code {
     private Participante _participante = new();
     private string _idUsuario = "";
     private bool _esNuevo;
     private bool _guardado;
+    private string _pdfBase64 = "";
 
     protected override async Task OnInitializedAsync()
     {
+        QuestPDF.Settings.License = LicenseType.Community;
+
         var estado = await AuthenticationStateProvider.GetAuthenticationStateAsync();
         _idUsuario = estado.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "";
         var rol = estado.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "asistente";
@@ -65,6 +87,11 @@
             Tipo_participacion = rol,
             Estado_registro = true
         };
+
+        if (!_esNuevo)
+        {
+            GenerarGafete();
+        }
     }
 
     private async Task Guardar()
@@ -89,6 +116,34 @@
         else
         {
             _guardado = true;
+            GenerarGafete();
         }
+    }
+
+    private void GenerarGafete()
+    {
+        string nombre = $"{_participante.Nombre} {_participante.Apellido_paterno} {_participante.Apellido_materno}";
+        string institucion = _participante.Institucion ?? "";
+        string rol = (_participante.Tipo_participacion ?? "").ToUpper();
+
+        byte[] pdf = Document.Create(doc =>
+        {
+            doc.Page(page =>
+            {
+                page.Size(9, 13, Unit.Centimetre);
+                page.Margin(10);
+
+                page.Content().Border(2).BorderColor(Colors.Blue.Darken3).Padding(15).Column(col =>
+                {
+                    col.Item().AlignCenter().Text("CONGRESO").Bold().FontSize(20).FontColor(Colors.Blue.Darken3);
+                    col.Item().PaddingTop(40).AlignCenter().Text(nombre).Bold().FontSize(20);
+                    col.Item().PaddingTop(15).AlignCenter().Text(institucion).FontSize(14);
+                    col.Item().PaddingTop(40).Background(Colors.Blue.Darken3).Padding(8)
+                        .AlignCenter().Text(rol).Bold().FontSize(18).FontColor(Colors.White);
+                });
+            });
+        }).GeneratePdf();
+
+        _pdfBase64 = Convert.ToBase64String(pdf);
     }
 }
