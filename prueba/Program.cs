@@ -1,3 +1,4 @@
+using Microsoft.Azure.Cosmos;
 using Microsoft.EntityFrameworkCore;
 using prueba.Components;
 using prueba.Configuration;
@@ -18,45 +19,21 @@ builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 builder.Logging.SetMinimumLevel(Microsoft.Extensions.Logging.LogLevel.Information);
 
-// Register EF Core DbContext and application services
-// Bind Cosmos settings to a typed options class from the ConnectionStrings2 section
 builder.Services.Configure<CosmosSettings>(builder.Configuration.GetSection("ConnectionStrings2"));
 
-// Register two DbContext implementations:
-// - AppDbContext is implemented by SqlAppDbContext (default for existing code)
-// - CosmosAppDbContext is available when you need to work with Cosmos-specific features
 var cosmosSettings = builder.Configuration.GetSection("ConnectionStrings2").Get<CosmosSettings>();
 var cosmosConn = cosmosSettings?.CosmosDb;
-var cosmosDbName = cosmosSettings?.CosmosDb_Database;
 
-// Register CosmosClient for direct SDK access (used by ParticipantsService)
-if (!string.IsNullOrWhiteSpace(cosmosConn))
-{
-    string? endpoint = null;
-    string? key = null;
-    foreach (var part in cosmosConn.Split(';', StringSplitOptions.RemoveEmptyEntries))
-    {
-        var kv = part.Split('=', 2);
-        if (kv.Length != 2) continue;
-        var k = kv[0].Trim();
-        var v = kv[1].Trim();
-        if (k.Equals("AccountEndpoint", StringComparison.OrdinalIgnoreCase)) endpoint = v;
-        if (k.Equals("AccountKey", StringComparison.OrdinalIgnoreCase)) key = v;
-    }
+if (string.IsNullOrWhiteSpace(cosmosConn) || string.IsNullOrWhiteSpace(cosmosSettings?.CosmosDb_Database))
+    throw new InvalidOperationException(
+        "Falta ConnectionStrings2:CosmosDb o ConnectionStrings2:CosmosDb_Database en appsettings.json / user-secrets.");
 
-    if (!string.IsNullOrWhiteSpace(endpoint) && !string.IsNullOrWhiteSpace(key)
-        && !string.IsNullOrWhiteSpace(cosmosDbName))
-    {
-        builder.Services.AddSingleton(new Microsoft.Azure.Cosmos.CosmosClient(endpoint, key));
-
-        
-    }
-}
-
+// La cadena completa (AccountEndpoint=...;AccountKey=...;) la acepta CosmosClient directamente
+builder.Services.AddSingleton(new CosmosClient(cosmosConn));
 builder.Services.AddScoped<IPagosService, PagosService>();
 
-
 var app = builder.Build();
+
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())

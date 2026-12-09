@@ -7,7 +7,7 @@ public interface IPagosService
 {
     Task<Pago[]> GetPagosAsync();
     Task AddPagoAsync(Pago pago);
-    Task ConfirmarAsync(string id, string participanteId);
+    Task ConfirmarAsync(string id, string IdParticipante);
 }
 
 public class PagosService : IPagosService
@@ -18,8 +18,8 @@ public class PagosService : IPagosService
     public PagosService(CosmosClient client, IConfiguration config, ILogger<PagosService> logger)
     {
         _container = client.GetContainer(
-            config["CosmosDb:Database"],
-            config["CosmosDb:Container"]);
+            config["ConnectionStrings2:CosmosDb_Database"],
+            config["ConnectionStrings2:CosmosDb_Container_Pagos"]);
         _logger = logger;
     }
 
