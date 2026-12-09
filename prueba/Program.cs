@@ -24,6 +24,9 @@ builder.Services.Configure<CosmosSettings>(builder.Configuration.GetSection("Con
 var cosmosSettings = builder.Configuration.GetSection("ConnectionStrings2").Get<CosmosSettings>();
 var cosmosConn = cosmosSettings?.CosmosDb;
 
+Console.WriteLine($"Directo DB: '{builder.Configuration["ConnectionStrings2:CosmosDb_Database"]}'");
+Console.WriteLine($"Directo conn vacía: {string.IsNullOrWhiteSpace(builder.Configuration["ConnectionStrings2:CosmosDb"])}");
+
 if (string.IsNullOrWhiteSpace(cosmosConn) || string.IsNullOrWhiteSpace(cosmosSettings?.CosmosDb_Database))
     throw new InvalidOperationException(
         "Falta ConnectionStrings2:CosmosDb o ConnectionStrings2:CosmosDb_Database en appsettings.json / user-secrets.");
