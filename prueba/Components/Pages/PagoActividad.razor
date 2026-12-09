@@ -1,6 +1,6 @@
 @page "/pago/{IdActividad}"
 @rendermode InteractiveServer
-@attribute [Authorize(Roles = "asistente,ambos")]
+@attribute [Authorize(Roles = "ponente,asistente,ambos")]
 @using prueba.Data
 @using prueba.Services
 @inject IActividadesService ActividadesSvc

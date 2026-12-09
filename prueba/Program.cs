@@ -83,6 +83,7 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<ICongresoService, CongresoService>();
 builder.Services.AddScoped<IProgramaService, ProgramaService>();
 builder.Services.AddScoped<IPagosService, PagosService>();
+builder.Services.AddScoped<ICertificadosService, CertificadosService>();
 
 var app = builder.Build();
 

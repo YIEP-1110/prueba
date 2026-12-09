@@ -1,0 +1,123 @@
+@page "/admin/actividades"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "administrador")]
+@using Microsoft.AspNetCore.Authorization
+@using prueba.Data
+@using prueba.Services
+@inject IActividadesService ActividadesSvc
+
+<PageTitle>Administrar actividades</PageTitle>
+
+<h3>Administrar actividades y salas</h3>
+@if (_mensaje is not null)
+{
+    <div class="alert @(_error ? "alert-danger" : "alert-success")">@_mensaje</div>
+}
+
+<div class="row g-4">
+    <div class="col-lg-4">
+        <div class="card card-body">
+            <h4>Nueva sala</h4>
+            <label class="form-label">Nombre</label>
+            <input class="form-control mb-2" @bind="_sala.Nombre" />
+            <label class="form-label">Cupo máximo</label>
+            <input class="form-control mb-2" type="number" min="1" @bind="_sala.CupoMaximo" />
+            <button class="btn btn-primary" @onclick="GuardarSala">Guardar sala</button>
+        </div>
+        <div class="card card-body mt-3">
+            <h5>Salas registradas</h5>
+            @foreach (var sala in _salas)
+            {
+                <div class="border-bottom py-2">@sala.Nombre <span class="badge bg-secondary">@sala.CupoMaximo lugares</span></div>
+            }
+        </div>
+    </div>
+    <div class="col-lg-8">
+        <div class="card card-body">
+            <h4>Nueva actividad</h4>
+            <div class="row g-2">
+                <div class="col-md-6"><label class="form-label">Título</label><input class="form-control" @bind="_actividad.Nombre" /></div>
+                <div class="col-md-6"><label class="form-label">Ponente</label><input class="form-control" @bind="_actividad.NombrePonente" /></div>
+                <div class="col-md-12"><label class="form-label">Descripción</label><textarea class="form-control" @bind="_actividad.Descripcion"></textarea></div>
+                <div class="col-md-4"><label class="form-label">Sala</label><select class="form-select" @bind="_actividad.IdSala"><option value="">Selecciona...</option>@foreach (var sala in _salas){<option value="@sala.Id">@sala.Nombre (@sala.CupoMaximo)</option>}</select></div>
+                <div class="col-md-4"><label class="form-label">Fecha</label><input class="form-control" type="date" @bind="_fecha" /></div>
+                <div class="col-md-2"><label class="form-label">Inicio</label><input class="form-control" type="text" placeholder="09:00" @bind="_horaInicio" /></div>
+                <div class="col-md-2"><label class="form-label">Fin</label><input class="form-control" type="text" placeholder="10:00" @bind="_horaFin" /></div>
+                <div class="col-md-4"><label class="form-label">Costo</label><input class="form-control" type="number" min="0" step="0.01" @bind="_actividad.Precio" /></div>
+            </div>
+            <button class="btn btn-primary mt-3" @onclick="GuardarActividad">Guardar actividad</button>
+        </div>
+
+        <div class="card card-body mt-3">
+            <h4>Actividades</h4>
+            @foreach (var actividad in _actividades)
+            {
+                <div class="border-bottom py-3 d-flex justify-content-between gap-2 align-items-center">
+                    <div><strong>@actividad.Nombre</strong><br /><span class="text-muted">@actividad.NombrePonente · @actividad.Lugar · @actividad.Fecha @actividad.Horario</span></div>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => GenerarCodigo(actividad)">Generar código de asistencia</button>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<Sala> _salas = [];
+    private List<Actividad> _actividades = [];
+    private Sala _sala = new();
+    private Actividad _actividad = new() { Id = Guid.NewGuid().ToString("N") };
+    private DateTime _fecha = DateTime.Today;
+    private string _horaInicio = "09:00";
+    private string _horaFin = "10:00";
+    private string? _mensaje;
+    private bool _error;
+
+    protected override void OnInitialized() => Recargar();
+
+    private void Recargar()
+    {
+        _salas = ActividadesSvc.ObtenerSalas().ToList();
+        _actividades = ActividadesSvc.ObtenerPrograma().ToList();
+    }
+
+    private void GuardarSala()
+    {
+        Ejecutar(() =>
+        {
+            if (string.IsNullOrWhiteSpace(_sala.Id) || _salas.All(s => s.Id != _sala.Id)) _sala.Id = Guid.NewGuid().ToString("N");
+            ActividadesSvc.GuardarSala(_sala);
+            _mensaje = "Sala guardada.";
+            _sala = new();
+            Recargar();
+        });
+    }
+
+    private void GuardarActividad()
+    {
+        Ejecutar(() =>
+        {
+            if (!TimeSpan.TryParse(_horaInicio, out var inicio) || !TimeSpan.TryParse(_horaFin, out var fin)) throw new InvalidOperationException("Indica un horario válido.");
+            _actividad.Inicio = _fecha.Date.Add(inicio);
+            _actividad.Fin = _fecha.Date.Add(fin);
+            _actividad.Fecha = _fecha.ToString("dd/MM/yyyy");
+            _actividad.Horario = $"{_horaInicio} - {_horaFin}";
+            ActividadesSvc.GuardarActividad(_actividad);
+            _mensaje = "Actividad guardada.";
+            _actividad = new() { Id = Guid.NewGuid().ToString("N") };
+            Recargar();
+        });
+    }
+
+    private void GenerarCodigo(Actividad actividad)
+    {
+        var codigo = ActividadesSvc.GenerarCodigoAsistencia(actividad.Id);
+        _error = false;
+        _mensaje = $"Código para {actividad.Nombre}: {codigo.Codigo}. Expira a las {codigo.Expira.ToLocalTime():HH:mm}.";
+    }
+
+    private void Ejecutar(Action accion)
+    {
+        try { _error = false; accion(); }
+        catch (Exception ex) { _error = true; _mensaje = ex.Message; }
+    }
+}

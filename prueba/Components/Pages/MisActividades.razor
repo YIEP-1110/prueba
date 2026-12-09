@@ -1,10 +1,14 @@
 @page "/mis-actividades"
 @rendermode InteractiveServer
-@attribute [Authorize(Roles = "asistente,ambos")]
+@attribute [Authorize(Roles = "ponente,asistente,ambos")]
 @using prueba.Data
 @using prueba.Services
 @inject IActividadesService ActividadesSvc
+@inject IPagosService PagosSvc
+@inject IProgramaService ProgramaSvc
 @inject AuthenticationStateProvider AuthenticationStateProvider
+@inject ICertificadosService CertificadosSvc
+@inject NavigationManager Navigation
 
 <PageTitle>Mis actividades</PageTitle>
 
@@ -26,6 +30,7 @@ else
         <thead>
             <tr>
                 <th>Actividad</th>
+                        <th>Categoría</th>
                 <th>Fecha</th>
                 <th>Horario</th>
                 <th>Estado</th>
@@ -35,9 +40,14 @@ else
         <tbody>
             @foreach (var inscripcion in _inscripciones)
             {
-                var actividad = _programa.First(a => a.Id == inscripcion.IdActividad);
+                var actividad = _programa.FirstOrDefault(a => a.Id == inscripcion.IdActividad);
+                if (actividad is null)
+                {
+                    continue;
+                }
                 <tr>
                     <td>@actividad.Nombre</td>
+                    <td>@actividad.Categoria</td>
                     <td>@actividad.Fecha</td>
                     <td>@actividad.Horario</td>
                     <td>
@@ -55,24 +65,68 @@ else
                         {
                             <a class="btn btn-sm btn-primary" href="/pago/@actividad.Id">Pagar</a>
                         }
+                        @if (inscripcion.Estado == EstadoInscripcion.Pagada && !inscripcion.AsistenciaConfirmada)
+                        {
+                            <div class="mt-2">
+                                <input class="form-control form-control-sm d-inline-block w-auto" placeholder="Código de asistencia" @bind="_codigos[actividad.Id]" />
+                                <button class="btn btn-sm btn-outline-success" @onclick="() => ConfirmarAsistencia(actividad.Id)">Confirmar asistencia</button>
+                            </div>
+                        }
+                        @if (inscripcion.AsistenciaConfirmada)
+                        {
+                            <button class="btn btn-sm btn-success mt-2" @onclick="() => GenerarCertificado(actividad.Id)">Generar certificado</button>
+                        }
                     </td>
                 </tr>
             }
         </tbody>
     </table>
+
+    @foreach (var certificado in _certificados)
+    {
+        <div class="alert alert-success">
+            Certificado listo:
+            <a download="@certificado.NombreArchivo"
+               href="data:application/pdf;base64,@Convert.ToBase64String(certificado.Contenido)">Descargar certificado</a>
+        </div>
+    }
 }
 
 @code {
     private IReadOnlyList<Actividad> _programa = [];
     private IReadOnlyList<InscripcionActividad> _inscripciones = [];
+    private string _idUsuario = "";
     private bool _cargado;
+    private readonly Dictionary<string, string> _codigos = [];
+    private readonly List<CertificadoPdf> _certificados = [];
 
     protected override async Task OnInitializedAsync()
     {
         var estado = await AuthenticationStateProvider.GetAuthenticationStateAsync();
-        var idUsuario = estado.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "";
-        _programa = ActividadesSvc.ObtenerPrograma();
-        _inscripciones = ActividadesSvc.ObtenerInscripciones(idUsuario);
+        _idUsuario = estado.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "";
+
+        _programa = await ProgramaSvc.SincronizarActividadesAsync();
+        _inscripciones = ActividadesSvc.ObtenerInscripciones(_idUsuario)
+            .Where(i => _programa.Any(a => a.Id == i.IdActividad))
+            .ToList();
+        foreach (var inscripcion in _inscripciones)
+            _codigos.TryAdd(inscripcion.IdActividad, "");
         _cargado = true;
+    }
+
+    private void ConfirmarAsistencia(string idActividad)
+    {
+        if (ActividadesSvc.ConfirmarAsistencia(_idUsuario, idActividad, _codigos.GetValueOrDefault(idActividad, "")))
+            Navigation.NavigateTo("/mis-actividades", replace: true);
+    }
+
+    private async Task GenerarCertificado(string idActividad)
+    {
+        try
+        {
+            var certificado = await CertificadosSvc.GenerarAsync(_idUsuario, idActividad);
+            _certificados.Add(certificado);
+        }
+        catch (InvalidOperationException) { }
     }
 }

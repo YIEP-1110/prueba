@@ -6,11 +6,13 @@ public static class EstadoPago
 {
     public const string Pendiente = "pendiente";
     public const string Confirmado = "confirmado";
+    public const string Cancelado = "cancelado";
 
     public static string Etiqueta(string? e) => e switch
     {
         Pendiente => "Pendiente",
         Confirmado => "Confirmado",
+        Cancelado => "Cancelado",
         _ => string.IsNullOrEmpty(e) ? "-" : e
     };
 

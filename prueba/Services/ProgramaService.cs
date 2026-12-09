@@ -14,6 +14,8 @@ public interface IProgramaService
     Task<ResumenSync> SincronizarAsync();
 
     Task<LugaresCategoria> LugaresAsync(string categoria);
+
+    Task<IReadOnlyList<Actividad>> SincronizarActividadesAsync();
 }
 
 public class ProgramaService : IProgramaService
@@ -24,14 +26,16 @@ public class ProgramaService : IProgramaService
     private readonly IPonenciasCrudService _ponencias;
     private readonly IParticipantesCrudService _participantes;
     private readonly IPagosService _pagos;
+    private readonly IActividadesService _actividades;
 
     public ProgramaService(ICongresoService congreso, IPonenciasCrudService ponencias,
-        IParticipantesCrudService participantes, IPagosService pagos)
+        IParticipantesCrudService participantes, IPagosService pagos, IActividadesService actividades)
     {
         _congreso = congreso;
         _ponencias = ponencias;
         _participantes = participantes;
         _pagos = pagos;
+        _actividades = actividades;
     }
 
     private static bool Igual(string? a, string? b) =>
@@ -44,6 +48,54 @@ public class ProgramaService : IProgramaService
         var ocupados = (await _ponencias.GetAllAsync())
             .Count(p => Igual(p.Categoria, categoria) && p.Estado != EstadoPonencia.Rechazada);
         return new LugaresCategoria(capacidad, ocupados);
+    }
+
+    public async Task<IReadOnlyList<Actividad>> SincronizarActividadesAsync()
+    {
+        await SincronizarAsync();
+
+        var ponencias = await _ponencias.GetAllAsync();
+        var participantes = await _participantes.GetAllAsync();
+        var salas = _actividades.ObtenerSalas();
+        var nombresPonentes = participantes
+            .Where(x => x.Ponente is not null)
+            .GroupBy(x => x.Ponente!.IdPonente, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                g => g.Key,
+                g => $"{g.First().Nombre} {g.First().Apellido_paterno}".Trim(),
+                StringComparer.OrdinalIgnoreCase);
+
+        var actividades = ponencias
+            .Where(p => p.Estado == EstadoPonencia.Aceptada
+                        && p.SlotIndex.HasValue
+                        && p.FechaPresentacion.HasValue)
+            .Select(p =>
+            {
+                var sala = salas.FirstOrDefault(s => string.Equals(
+                    s.Nombre.Trim(), p.SedeAsignada.Trim(), StringComparison.OrdinalIgnoreCase));
+                var nombrePonente = nombresPonentes.GetValueOrDefault(p.IdPonente, p.IdPonente);
+
+                return new Actividad
+                {
+                    Id = $"ponencia:{p.Id}",
+                    Nombre = p.Titulo,
+                    Descripcion = p.Resumen,
+                    Fecha = p.FechaPresentacion!.Value.ToString("dd/MM/yyyy"),
+                    Horario = $"{p.HoraInicio} - {p.HoraFin}",
+                    Lugar = p.SedeAsignada,
+                    Categoria = p.Categoria,
+                    IdSala = sala?.Id ?? "",
+                    NombrePonente = nombrePonente,
+                    Inicio = p.FechaPresentacion.Value.Date,
+                    Fin = p.FechaPresentacion.Value.Date,
+                    Precio = 0,
+                    CupoMaximo = sala?.CupoMaximo ?? 0
+                };
+            })
+            .ToList();
+
+        _actividades.ReemplazarPrograma(actividades);
+        return _actividades.ObtenerPrograma();
     }
 
     private static bool Aplicar(Ponencia p, Congreso c, HorarioCategoria h)
@@ -72,10 +124,36 @@ public class ProgramaService : IProgramaService
             var confirmados = (await _pagos.GetAllAsync())
                 .Where(x => x.EstadoPago == EstadoPago.Confirmado).ToList();
 
+            var participantes = await _participantes.GetAllAsync();
+            var ponentesConPagoGeneral = participantes
+                .Where(x => confirmados.Any(p => p.IdParticipante == x.Id
+                                                 && string.IsNullOrWhiteSpace(p.IdPonencia)))
+                .Select(x => x.Ponente?.IdPonente)
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
             var pagoPorPonencia = confirmados
                 .Where(x => !string.IsNullOrWhiteSpace(x.IdPonencia))
                 .GroupBy(x => x.IdPonencia)
                 .ToDictionary(g => g.Key, g => g.Min(x => x.FechaPago));
+
+            var pagoPorPonente = participantes
+                .Where(x => x.Ponente is not null
+                            && ponentesConPagoGeneral.Contains(x.Ponente.IdPonente))
+                .ToDictionary(
+                    x => x.Ponente!.IdPonente,
+                    x => confirmados
+                        .Where(p => p.IdParticipante == x.Id
+                                    && string.IsNullOrWhiteSpace(p.IdPonencia))
+                        .Min(p => p.FechaPago),
+                    StringComparer.OrdinalIgnoreCase);
+
+            bool TienePago(Ponencia p) => pagoPorPonencia.ContainsKey(p.Id)
+                || pagoPorPonente.ContainsKey(p.IdPonente);
+
+            DateTime FechaPago(Ponencia p) => pagoPorPonencia.TryGetValue(p.Id, out var fecha)
+                ? fecha
+                : pagoPorPonente[p.IdPonente];
 
             foreach (var p in ponencias.Where(x => x.SlotIndex.HasValue).ToList())
             {
@@ -84,7 +162,7 @@ public class ProgramaService : IProgramaService
                               && h is not null && h.Fecha.HasValue
                               && p.SlotIndex!.Value < h.Capacidad()
                               && p.Estado == EstadoPonencia.Aceptada
-                              && pagoPorPonencia.ContainsKey(p.Id);
+                              && TienePago(p);
 
                 if (!vigente)
                 {
@@ -102,8 +180,8 @@ public class ProgramaService : IProgramaService
                 .Where(x => !x.SlotIndex.HasValue
                             && x.Estado != EstadoPonencia.Rechazada
                             && x.Estado == EstadoPonencia.Aceptada
-                            && pagoPorPonencia.ContainsKey(x.Id))
-                .OrderBy(x => pagoPorPonencia[x.Id])
+                            && TienePago(x))
+                .OrderBy(FechaPago)
                 .ThenBy(x => x.FechaRegistro)
                 .ToList();
 

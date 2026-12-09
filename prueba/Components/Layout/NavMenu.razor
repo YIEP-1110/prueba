@@ -24,6 +24,8 @@
                     </AuthorizeView>
                     <AuthorizeView Roles="asistente,ambos">
                         <div class="nav-item px-3"><NavLink class="nav-link" href="mi-participante">Mis datos</NavLink></div>
+                    </AuthorizeView>
+                    <AuthorizeView Roles="ponente,asistente,ambos">
                         <div class="nav-item px-3"><NavLink class="nav-link" href="programa">Programa de congresos</NavLink></div>
                         <div class="nav-item px-3"><NavLink class="nav-link" href="mis-actividades">Actividades inscritas</NavLink></div>
                     </AuthorizeView>
@@ -38,6 +40,7 @@
                         <div class="nav-item px-3"><NavLink class="nav-link" href="participantescrud">Participantes</NavLink></div>
                         <div class="nav-item px-3"><NavLink class="nav-link" href="ponentes">Ponentes</NavLink></div>
                         <div class="nav-item px-3"><NavLink class="nav-link" href="admin/agregar-administrador">Administradores</NavLink></div>
+                         <div class="nav-item px-3"><NavLink class="nav-link" href="admin/actividades">Actividades y salas</NavLink></div>
                     </AuthorizeView>
                 }
                 else
