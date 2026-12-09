@@ -1,36 +1,53 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.Azure.Cosmos;
 using prueba.Data;
-using System.Security.Cryptography.X509Certificates;
 
 namespace prueba.Services;
 
 public interface IPagosService
 {
     Task<Pago[]> GetPagosAsync();
+    Task AddPagoAsync(Pago pago);
+    Task ConfirmarAsync(string id, string participanteId);
 }
 
 public class PagosService : IPagosService
 {
-    private readonly Pago _db;
+    private readonly Container _container;
     private readonly ILogger<PagosService> _logger;
 
-    public PagosService(Pago db, ILogger<PagosService> logger)
+    public PagosService(CosmosClient client, IConfiguration config, ILogger<PagosService> logger)
     {
-        _db = db;
+        _container = client.GetContainer(
+            config["CosmosDb:Database"],
+            config["CosmosDb:Container"]);
         _logger = logger;
     }
+
     public async Task<Pago[]> GetPagosAsync()
     {
         try
         {
-            return await Microsoft.EntityFrameworkCore.RelationalQueryableExtensions
-                .FromSqlRaw(_db.Pagos, "SELECT * FROM dbo.Pagos")
-                .ToArrayAsync();
+            var resultado = new List<Pago>();
+            using var it = _container.GetItemQueryIterator<Pago>("SELECT * FROM c");
+            while (it.HasMoreResults)
+                resultado.AddRange(await it.ReadNextAsync());
+            return resultado.ToArray();
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error executing SELECT * FROM dbo.Pagos");
+            _logger.LogError(ex, "Error leyendo pagos de Cosmos DB");
             throw;
         }
+    }
+
+    public Task AddPagoAsync(Pago pago) =>
+        _container.CreateItemAsync(pago, new PartitionKey(pago.IdParticipante));
+
+    public async Task ConfirmarAsync(string id, string IdParticipante)
+    {
+        await _container.PatchItemAsync<Pago>(
+            id,
+            new PartitionKey(IdParticipante),
+            new[] { PatchOperation.Set("/confirmado", true) });
     }
 }
