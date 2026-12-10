@@ -39,26 +39,29 @@
                 <div class="col-md-6"><label class="form-label">Título</label><input class="form-control" @bind="_actividad.Nombre" /></div>
                 <div class="col-md-6"><label class="form-label">Ponente</label><input class="form-control" @bind="_actividad.NombrePonente" /></div>
                 <div class="col-md-12"><label class="form-label">Descripción</label><textarea class="form-control" @bind="_actividad.Descripcion"></textarea></div>
-                <div class="col-md-4"><label class="form-label">Sala</label><select class="form-select" @bind="_actividad.IdSala"><option value="">Selecciona...</option>@foreach (var sala in _salas){<option value="@sala.Id">@sala.Nombre (@sala.CupoMaximo)</option>}</select></div>
-                <div class="col-md-4"><label class="form-label">Fecha</label><input class="form-control" type="date" @bind="_fecha" /></div>
-                <div class="col-md-2"><label class="form-label">Inicio</label><input class="form-control" type="text" placeholder="09:00" @bind="_horaInicio" /></div>
-                <div class="col-md-2"><label class="form-label">Fin</label><input class="form-control" type="text" placeholder="10:00" @bind="_horaFin" /></div>
-                <div class="col-md-4"><label class="form-label">Costo</label><input class="form-control" type="number" min="0" step="0.01" @bind="_actividad.Precio" /></div>
-            </div>
-            <button class="btn btn-primary mt-3" @onclick="GuardarActividad">Guardar actividad</button>
+                <div class="col-md-4"><label class="form-label">Sala</label><select class="form-select" @bind="_actividad.IdSala"><option value="">Selecciona...</option>@foreach (var sala in _salas){
+                    <option value="@sala.Id">@sala.Nombre (@sala.CupoMaximo)</option>
+                }
+            </select></div>
+            <div class="col-md-4"><label class="form-label">Fecha</label><input class="form-control" type="date" @bind="_fecha" /></div>
+            <div class="col-md-2"><label class="form-label">Inicio</label><input class="form-control" type="text" placeholder="09:00" @bind="_horaInicio" /></div>
+            <div class="col-md-2"><label class="form-label">Fin</label><input class="form-control" type="text" placeholder="10:00" @bind="_horaFin" /></div>
+            <div class="col-md-4"><label class="form-label">Costo</label><input class="form-control" type="number" min="0" step="0.01" @bind="_actividad.Precio" /></div>
         </div>
-
-        <div class="card card-body mt-3">
-            <h4>Actividades</h4>
-            @foreach (var actividad in _actividades)
-            {
-                <div class="border-bottom py-3 d-flex justify-content-between gap-2 align-items-center">
-                    <div><strong>@actividad.Nombre</strong><br /><span class="text-muted">@actividad.NombrePonente · @actividad.Lugar · @actividad.Fecha @actividad.Horario</span></div>
-                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => GenerarCodigo(actividad)">Generar código de asistencia</button>
-                </div>
-            }
-        </div>
+        <button class="btn btn-primary mt-3" @onclick="GuardarActividad">Guardar actividad</button>
     </div>
+
+    <div class="card card-body mt-3">
+        <h4>Actividades</h4>
+        @foreach (var actividad in _actividades)
+        {
+            <div class="border-bottom py-3 d-flex justify-content-between gap-2 align-items-center">
+                <div><strong>@actividad.Nombre</strong><br /><span class="text-muted">@actividad.NombrePonente · @actividad.Lugar · @actividad.Fecha @actividad.Horario</span></div>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => GenerarCodigo(actividad)">Generar código de asistencia</button>
+            </div>
+        }
+    </div>
+</div>
 </div>
 
 @code {

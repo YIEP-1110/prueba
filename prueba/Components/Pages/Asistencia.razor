@@ -1,0 +1,52 @@
+﻿@page "/asistencia/{IdActividad}"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "ponente,asistente,ambos")]
+@using prueba.Services
+@inject IActividadesService ActividadesSvc
+@inject IProgramaService ProgramaSvc
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Confirmar asistencia</PageTitle>
+<h3>Confirmar asistencia</h3>
+
+@if (!_cargado)
+{
+    <p>Confirmando...</p>
+}
+else if (_confirmada)
+{
+    <div class="alert alert-success">
+        ¡Asistencia confirmada@(_nombre == "" ? "" : $" en «{_nombre}»")! Ya puedes generar tu certificado.
+    </div>
+    <a class="btn btn-primary" href="/mis-actividades">Ir a mis actividades</a>
+}
+else
+{
+    <div class="alert alert-danger">
+        No se pudo confirmar tu asistencia. El QR pudo haber vencido, o no estás inscrito
+        (con pago confirmado) en esta actividad.
+    </div>
+    <a class="btn btn-outline-primary" href="/mis-actividades">Ir a mis actividades</a>
+}
+
+@code {
+    [Parameter] public string IdActividad { get; set; } = "";
+
+    [SupplyParameterFromQuery(Name = "codigo")]
+    public string? Codigo { get; set; }
+
+    bool _cargado, _confirmada;
+    string _nombre = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var estado = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var idUsuario = estado.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "";
+
+        var programa = await ProgramaSvc.SincronizarActividadesAsync();
+        _nombre = programa.FirstOrDefault(a => a.Id == IdActividad)?.Nombre ?? "";
+
+        _confirmada = ActividadesSvc.ConfirmarAsistencia(idUsuario, IdActividad, Codigo ?? "");
+        _cargado = true;
+    }
+}

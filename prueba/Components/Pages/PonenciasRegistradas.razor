@@ -92,9 +92,7 @@
         _lista = id is null ? new() : await PonenciasSvc.GetByPonenteAsync(id);
     }
 
-    bool Pagado(Ponencia p) => _pagos.Any(x =>
-        x.EstadoPago == EstadoPago.Confirmado
-        && (x.IdPonencia == p.Id || string.IsNullOrWhiteSpace(x.IdPonencia)));
+    bool Pagado(Ponencia p) => _pagos.Any(x => x.IdPonencia == p.Id && x.EstadoPago == EstadoPago.Confirmado);
 
     async Task Eliminar(Ponencia p)
     {

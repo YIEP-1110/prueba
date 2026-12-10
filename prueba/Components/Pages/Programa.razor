@@ -67,7 +67,7 @@
                     {
                         @if (_pagoGeneral)
                         {
-                             <button class="btn btn-outline-primary" disabled="@(actividad.CupoMaximo <= 0 || actividad.EstadoCupo == EstadoActividad.Llena)" @onclick="() => Inscribir(actividad)">Inscribirme</button>
+                            <button class="btn btn-outline-primary" disabled="@(actividad.CupoMaximo <= 0 || actividad.EstadoCupo == EstadoActividad.Llena)" @onclick="() => Inscribir(actividad)">Inscribirme</button>
                         }
                         else
                         {

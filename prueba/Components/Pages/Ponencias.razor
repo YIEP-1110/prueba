@@ -181,9 +181,8 @@ else if (_cargado)
     async Task CargarPonencias() =>
         _lista = IdPonenteActivo is null ? new() : await PonenciasSvc.GetByPonenteAsync(IdPonenteActivo);
 
-    bool Pagado(Ponencia p) => _pagos.Any(x =>
-    x.EstadoPago == EstadoPago.Confirmado
-    && (x.IdPonencia == p.Id || string.IsNullOrWhiteSpace(x.IdPonencia)));
+    bool Pagado(Ponencia p) => _pagos.Any(x => x.IdPonencia == p.Id && x.EstadoPago == EstadoPago.Confirmado);
+    
 
     void Nuevo() { _model = new(); _pdf = null; _editando = false; _error = null; _lugares = null; }
 

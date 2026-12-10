@@ -155,12 +155,9 @@ public class ProgramaService : IProgramaService
                         .Min(p => p.FechaPago),
                     StringComparer.OrdinalIgnoreCase);
 
-            bool TienePago(Ponencia p) => pagoPorPonencia.ContainsKey(p.Id)
-                || pagoPorPonente.ContainsKey(p.IdPonente);
+            bool TienePago(Ponencia p) => pagoPorPonencia.ContainsKey(p.Id);
 
-            DateTime FechaPago(Ponencia p) => pagoPorPonencia.TryGetValue(p.Id, out var fecha)
-                ? fecha
-                : pagoPorPonente[p.IdPonente];
+            DateTime FechaPago(Ponencia p) => pagoPorPonencia[p.Id];
 
             foreach (var p in ponencias.Where(x => x.SlotIndex.HasValue).ToList())
             {

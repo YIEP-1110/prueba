@@ -26,6 +26,7 @@ public sealed class Actividad
     public DateTime? Inicio { get; set; }
     public DateTime? Fin { get; set; }
     public decimal Precio { get; set; }
+    public bool Activa { get; set; } = true;
 
     public string EstadoCupo { get; set; } = EstadoActividad.Disponible;
     public int CupoMaximo { get; set; }

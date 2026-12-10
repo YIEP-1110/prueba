@@ -12,7 +12,7 @@ public interface IPagosService
     Task<bool> TienePagoConfirmadoAsync(string idParticipante);
 
     Task<Pago> RealizarPagoSimuladoAsync(string idParticipante, string metodo);
-
+    Task<Pago> RealizarPagoPonenciaAsync(string idParticipante, string idPonente, string idPonencia, string metodo);
     Task ConfirmarAsync(string id);   
 }
 
@@ -33,7 +33,10 @@ public class PagosService : IPagosService
     }
 
     private static PartitionKey Pk(string idParticipante) => new(idParticipante);
-
+    private static string EstadoInicial(string metodo) =>
+    metodo == MetodoPago.Tarjeta || metodo == MetodoPago.Transferencia
+        ? Data.EstadoPago.Confirmado
+        : Data.EstadoPago.Pendiente;
     private async Task<List<Pago>> RunAsync(QueryDefinition q)
     {
         var it = _container.GetItemQueryIterator<Pago>(q);
@@ -64,8 +67,6 @@ public class PagosService : IPagosService
 
     public async Task<Pago> RealizarPagoSimuladoAsync(string idParticipante, string metodo)
     {
-        if (string.IsNullOrWhiteSpace(idParticipante))
-            throw new InvalidOperationException("No se identificó al participante.");
         if (!MetodoPago.Todos.Contains(metodo))
             throw new InvalidOperationException("Método de pago no válido.");
 
@@ -73,21 +74,61 @@ public class PagosService : IPagosService
         if (congreso.Cuota <= 0)
             throw new InvalidOperationException("El administrador aún no ha definido la cuota de inscripción.");
 
-        var previos = await GetByParticipanteAsync(idParticipante);
-        if (previos.Any(p => string.IsNullOrWhiteSpace(p.IdPonencia) && p.EstadoPago == EstadoPago.Confirmado))
-            throw new InvalidOperationException("El pago general ya está confirmado.");
-        if (previos.Any(p => string.IsNullOrWhiteSpace(p.IdPonencia) && p.EstadoPago == EstadoPago.Pendiente))
-            throw new InvalidOperationException("Ya existe un pago general pendiente de confirmación.");
+        var previos = (await GetByParticipanteAsync(idParticipante))
+            .Where(p => string.IsNullOrWhiteSpace(p.IdPonencia))
+            .ToList();
+        if (previos.Any(p => p.EstadoPago == Data.EstadoPago.Confirmado))
+            throw new InvalidOperationException("Ya tienes tu inscripción general pagada.");
+        if (previos.Any(p => p.EstadoPago == Data.EstadoPago.Pendiente))
+            throw new InvalidOperationException("Ya tienes un pago de inscripción pendiente de confirmación.");
 
         var pago = new Pago
         {
             IdParticipante = idParticipante,
-            IdPonencia = "",
-            Monto = congreso.Cuota,                      
+            IdPonencia = string.Empty,
+            Monto = congreso.Cuota,
             MetodoPago = metodo,
             FechaPago = DateTime.UtcNow,
-            EstadoPago = metodo == MetodoPago.Tarjeta ? Data.EstadoPago.Confirmado : Data.EstadoPago.Pendiente,
-            Concepto = $"Inscripción general {congreso.Titulo}".Trim(),
+            EstadoPago = EstadoInicial(metodo),
+            Concepto = $"Inscripción general - {congreso.Titulo}",
+            Referencia = $"PAG-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(10000, 99999)}"
+        };
+        pago.ComprobanteUrl = $"/comprobante/{pago.Id}";
+
+        await _container.CreateItemAsync(pago, Pk(idParticipante));
+        return pago;
+    }
+    public async Task<Pago> RealizarPagoPonenciaAsync(string idParticipante, string idPonente, string idPonencia, string metodo)
+    {
+        if (!MetodoPago.Todos.Contains(metodo))
+            throw new InvalidOperationException("Método de pago no válido.");
+
+        var ponencia = await _ponencias.GetAsync(idPonencia, idPonente)
+            ?? throw new InvalidOperationException("La ponencia no existe.");
+        if (ponencia.Estado != EstadoPonencia.Aceptada)
+            throw new InvalidOperationException("Solo se puede pagar una ponencia aceptada.");
+
+        var congreso = (!string.IsNullOrWhiteSpace(ponencia.IdCongreso)
+            ? await _congreso.GetPorIdAsync(ponencia.IdCongreso)
+            : null) ?? await _congreso.GetAsync();
+        if (congreso.Cuota <= 0)
+            throw new InvalidOperationException("El administrador aún no ha definido la cuota de este congreso.");
+
+        var previos = await GetByPonenciaAsync(idPonencia);
+        if (previos.Any(p => p.EstadoPago == Data.EstadoPago.Confirmado))
+            throw new InvalidOperationException("Esta ponencia ya tiene su pago confirmado.");
+        if (previos.Any(p => p.EstadoPago == Data.EstadoPago.Pendiente))
+            throw new InvalidOperationException("Esta ponencia ya tiene un pago pendiente de confirmación.");
+
+        var pago = new Pago
+        {
+            IdParticipante = idParticipante,
+            IdPonencia = idPonencia,
+            Monto = congreso.Cuota,
+            MetodoPago = metodo,
+            FechaPago = DateTime.UtcNow,
+            EstadoPago = EstadoInicial(metodo),
+            Concepto = $"Ponencia «{ponencia.Titulo}» - {congreso.Titulo}",
             Referencia = $"PAG-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(10000, 99999)}"
         };
         pago.ComprobanteUrl = $"/comprobante/{pago.Id}";
@@ -102,4 +143,5 @@ public class PagosService : IPagosService
         p.EstadoPago = Data.EstadoPago.Confirmado;
         await _container.ReplaceItemAsync(p, p.Id, Pk(p.IdParticipante));
     }
+
 }
