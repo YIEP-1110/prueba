@@ -137,7 +137,7 @@ app.MapPost("/account/logout", async (HttpContext http, IAntiforgery antiforgery
 {
     await antiforgery.ValidateRequestAsync(http);
     await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-    return Results.Redirect("/");
+    return Results.Redirect("/login");
 });
 
 app.MapRazorComponents<App>()

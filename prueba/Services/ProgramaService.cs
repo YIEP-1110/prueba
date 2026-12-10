@@ -52,6 +52,7 @@ public class ProgramaService : IProgramaService
 
     public async Task<IReadOnlyList<Actividad>> SincronizarActividadesAsync()
     {
+        await _actividades.CargarAsync();
         await SincronizarAsync();
 
         var ponencias = await _ponencias.GetAllAsync();

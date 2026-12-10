@@ -53,6 +53,7 @@ else
     {
         var estado = await AuthenticationStateProvider.GetAuthenticationStateAsync();
         _idUsuario = estado.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "";
+        await ActividadesSvc.CargarAsync();
         _actividad = ActividadesSvc.ObtenerPrograma().FirstOrDefault(a => a.Id == IdActividad);
         var inscripcion = ActividadesSvc.ObtenerInscripciones(_idUsuario).FirstOrDefault(i => i.IdActividad == IdActividad);
         if (_actividad is null || inscripcion is null)

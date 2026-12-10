@@ -1,7 +1,10 @@
+using Newtonsoft.Json;
+
 namespace prueba.Data;
 
 public sealed class Sala
 {
+    [JsonProperty("id")]
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Nombre { get; set; } = "";
     public int CupoMaximo { get; set; }
@@ -9,9 +12,11 @@ public sealed class Sala
 
 public sealed class Actividad
 {
+    [JsonProperty("id")]
     public string Id { get; set; } = "";
     public string Nombre { get; set; } = "";
     public string Descripcion { get; set; } = "";
+    [JsonProperty("fecha")]
     public string Fecha { get; set; } = "";
     public string Horario { get; set; } = "";
     public string Lugar { get; set; } = "";

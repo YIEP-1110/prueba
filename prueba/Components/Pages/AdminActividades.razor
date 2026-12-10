@@ -72,7 +72,19 @@
     private string? _mensaje;
     private bool _error;
 
-    protected override void OnInitialized() => Recargar();
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await ActividadesSvc.CargarAsync();
+            Recargar();
+        }
+        catch (Exception ex)
+        {
+            _error = true;
+            _mensaje = ex.Message;
+        }
+    }
 
     private void Recargar()
     {
@@ -80,28 +92,28 @@
         _actividades = ActividadesSvc.ObtenerPrograma().ToList();
     }
 
-    private void GuardarSala()
+    private Task GuardarSala()
     {
-        Ejecutar(() =>
+        return Ejecutar(async () =>
         {
             if (string.IsNullOrWhiteSpace(_sala.Id) || _salas.All(s => s.Id != _sala.Id)) _sala.Id = Guid.NewGuid().ToString("N");
-            ActividadesSvc.GuardarSala(_sala);
+            await ActividadesSvc.GuardarSalaAsync(_sala);
             _mensaje = "Sala guardada.";
             _sala = new();
             Recargar();
         });
     }
 
-    private void GuardarActividad()
+    private Task GuardarActividad()
     {
-        Ejecutar(() =>
+        return Ejecutar(async () =>
         {
             if (!TimeSpan.TryParse(_horaInicio, out var inicio) || !TimeSpan.TryParse(_horaFin, out var fin)) throw new InvalidOperationException("Indica un horario válido.");
             _actividad.Inicio = _fecha.Date.Add(inicio);
             _actividad.Fin = _fecha.Date.Add(fin);
             _actividad.Fecha = _fecha.ToString("dd/MM/yyyy");
             _actividad.Horario = $"{_horaInicio} - {_horaFin}";
-            ActividadesSvc.GuardarActividad(_actividad);
+            await ActividadesSvc.GuardarActividadAsync(_actividad);
             _mensaje = "Actividad guardada.";
             _actividad = new() { Id = Guid.NewGuid().ToString("N") };
             Recargar();
@@ -115,9 +127,9 @@
         _mensaje = $"Código para {actividad.Nombre}: {codigo.Codigo}. Expira a las {codigo.Expira.ToLocalTime():HH:mm}.";
     }
 
-    private void Ejecutar(Action accion)
+    private async Task Ejecutar(Func<Task> accion)
     {
-        try { _error = false; accion(); }
+        try { _error = false; await accion(); }
         catch (Exception ex) { _error = true; _mensaje = ex.Message; }
     }
 }

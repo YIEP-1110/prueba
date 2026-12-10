@@ -26,6 +26,7 @@ public sealed class CertificadosService : ICertificadosService
 
     public async Task<CertificadoPdf> GenerarAsync(string idUsuario, string idActividad)
     {
+        await _actividades.CargarAsync();
         var inscripcion = _actividades.ObtenerInscripciones(idUsuario)
             .FirstOrDefault(i => i.IdActividad == idActividad);
         if (inscripcion is null || inscripcion.Estado != EstadoInscripcion.Pagada)

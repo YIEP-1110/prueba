@@ -1,3 +1,4 @@
+using Microsoft.Azure.Cosmos;
 using prueba.Data;
 
 namespace prueba.Services;
@@ -7,6 +8,7 @@ public sealed record CodigoAsistencia(string Codigo, DateTime Expira);
 
 public interface IActividadesService
 {
+    Task CargarAsync();
     void ReemplazarPrograma(IReadOnlyList<Actividad> actividades);
     IReadOnlyList<Actividad> ObtenerPrograma();
     IReadOnlyList<Sala> ObtenerSalas();
@@ -20,8 +22,8 @@ public interface IActividadesService
     bool ConfirmarAsistencia(string idUsuario, string idActividad, string codigo);
     CodigoAsistencia GenerarCodigoAsistencia(string idActividad);
     bool ValidarHorario(string idActividad, string idSala, DateTime inicio, DateTime fin, out string error);
-    void GuardarSala(Sala sala);
-    void GuardarActividad(Actividad actividad);
+    Task GuardarSalaAsync(Sala sala);
+    Task GuardarActividadAsync(Actividad actividad);
 }
 
 public sealed class ActividadesService : IActividadesService
@@ -39,12 +41,81 @@ public sealed class ActividadesService : IActividadesService
     private readonly List<InscripcionActividad> _inscripciones = [];
     private readonly Dictionary<string, CodigoAsistencia> _codigos = [];
     private readonly object _sync = new();
+    private readonly Container _salasContainer;
+    private readonly Container _actividadesContainer;
+    private readonly SemaphoreSlim _carga = new(1, 1);
+    private bool _contenedoresCreados;
+
+    public ActividadesService(CosmosClient client, IConfiguration config)
+    {
+        var databaseName = config["ConnectionStrings2:CosmosDb_Database"];
+        if (string.IsNullOrWhiteSpace(databaseName))
+            throw new InvalidOperationException("Configura ConnectionStrings2:CosmosDb_Database para guardar salas y actividades.");
+
+        var database = client.GetDatabase(databaseName);
+        _salasContainer = database.GetContainer(config["ConnectionStrings2:CosmosDb_Container_Salas"] ?? "Salas");
+        _actividadesContainer = database.GetContainer(config["ConnectionStrings2:CosmosDb_Container_Actividades"] ?? "Actividades");
+    }
+
+    public async Task CargarAsync()
+    {
+        await _carga.WaitAsync();
+        try
+        {
+            await CrearContenedoresSiHaceFaltaAsync();
+
+            var salas = await LeerTodosAsync<Sala>(_salasContainer);
+            if (salas.Count == 0)
+            {
+                salas = _salas.ToList();
+                foreach (var sala in salas)
+                    await _salasContainer.UpsertItemAsync(sala, new PartitionKey(sala.Id));
+            }
+
+            var actividades = await LeerTodosAsync<Actividad>(_actividadesContainer);
+            lock (_sync)
+            {
+                _salas.Clear();
+                _salas.AddRange(salas);
+                _programa.RemoveAll(a => !EsPonencia(a));
+                _programa.AddRange(actividades);
+                ActualizarCupos();
+            }
+        }
+        finally
+        {
+            _carga.Release();
+        }
+    }
+
+    private async Task CrearContenedoresSiHaceFaltaAsync()
+    {
+        if (_contenedoresCreados) return;
+
+        var database = _salasContainer.Database;
+        await database.CreateContainerIfNotExistsAsync(new ContainerProperties(_salasContainer.Id, "/id"));
+        // El contenedor existente usa /fecha como clave de partición; crear con /id
+        // no lo modifica y provoca una excepción de incompatibilidad.
+        await database.CreateContainerIfNotExistsAsync(new ContainerProperties(_actividadesContainer.Id, "/fecha"));
+        _contenedoresCreados = true;
+    }
+
+    private static async Task<List<T>> LeerTodosAsync<T>(Container container)
+    {
+        var iterator = container.GetItemQueryIterator<T>(new QueryDefinition("SELECT * FROM c"));
+        var elementos = new List<T>();
+        while (iterator.HasMoreResults)
+            elementos.AddRange(await iterator.ReadNextAsync());
+        return elementos;
+    }
+
+    private static bool EsPonencia(Actividad actividad) => actividad.Id.StartsWith("ponencia:", StringComparison.Ordinal);
 
     public void ReemplazarPrograma(IReadOnlyList<Actividad> actividades)
     {
         lock (_sync)
         {
-            _programa.Clear();
+            _programa.RemoveAll(EsPonencia);
             _programa.AddRange(actividades);
             ActualizarCupos();
         }
@@ -193,20 +264,24 @@ public sealed class ActividadesService : IActividadesService
         }
     }
 
-    public void GuardarSala(Sala sala)
+    public async Task GuardarSalaAsync(Sala sala)
     {
+        if (sala.CupoMaximo <= 0 || string.IsNullOrWhiteSpace(sala.Nombre)) throw new InvalidOperationException("La sala requiere nombre y cupo máximo.");
+        sala.Nombre = sala.Nombre.Trim();
+        await CrearContenedoresSiHaceFaltaAsync();
+        await _salasContainer.UpsertItemAsync(sala, new PartitionKey(sala.Id));
+
         lock (_sync)
         {
-            if (sala.CupoMaximo <= 0 || string.IsNullOrWhiteSpace(sala.Nombre)) throw new InvalidOperationException("La sala requiere nombre y cupo máximo.");
             var actual = _salas.FirstOrDefault(s => s.Id == sala.Id);
             if (actual is null) _salas.Add(sala);
-            else { actual.Nombre = sala.Nombre.Trim(); actual.CupoMaximo = sala.CupoMaximo; }
+            else { actual.Nombre = sala.Nombre; actual.CupoMaximo = sala.CupoMaximo; }
             foreach (var actividad in _programa.Where(a => a.IdSala == sala.Id)) actividad.CupoMaximo = sala.CupoMaximo;
             ActualizarCupos();
         }
     }
 
-    public void GuardarActividad(Actividad actividad)
+    public async Task GuardarActividadAsync(Actividad actividad)
     {
         lock (_sync)
         {
@@ -214,6 +289,16 @@ public sealed class ActividadesService : IActividadesService
             if (!ValidarHorario(actividad.Id, actividad.IdSala, actividad.Inicio ?? default, actividad.Fin ?? default, out var error)) throw new InvalidOperationException(error);
             actividad.Lugar = sala.Nombre;
             actividad.CupoMaximo = sala.CupoMaximo;
+        }
+
+        if (string.IsNullOrWhiteSpace(actividad.Fecha))
+            throw new InvalidOperationException("La actividad requiere una fecha para guardarse en Cosmos DB.");
+
+        await CrearContenedoresSiHaceFaltaAsync();
+        await _actividadesContainer.UpsertItemAsync(actividad, new PartitionKey(actividad.Fecha));
+
+        lock (_sync)
+        {
             var actual = _programa.FirstOrDefault(a => a.Id == actividad.Id);
             if (actual is null) _programa.Add(actividad);
             else
