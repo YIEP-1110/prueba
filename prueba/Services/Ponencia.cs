@@ -77,6 +77,12 @@ public class Ponencia
     [JsonProperty("hora_fin")]
     public string HoraFin { get; set; } = "";
 
+    [JsonProperty("coautores")]
+    [StringLength(500)]
+    public string Coautores { get; set; } = "";
+
+    [JsonProperty("id_congreso")]
+    public string IdCongreso { get; set; } = "congreso";
     public void LimpiarHorario()
     {
         SlotIndex = null;

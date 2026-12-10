@@ -70,6 +70,12 @@ else if (_cargado)
         <InputTextArea class="form-control" rows="3" @bind-Value="_model.Resumen" />
     </div>
     <div class="mb-2">
+        <label class="form-label">Otros participantes de la ponencia (opcional)</label>
+        <InputTextArea class="form-control" rows="2" @bind-Value="_model.Coautores"
+                       placeholder="Un nombre por línea" />
+        <small class="text-muted">Estos nombres aparecerán en la constancia.</small>
+    </div>
+    <div class="mb-2">
         <label class="form-label">Categoría / área temática</label>
         <InputSelect class="form-select" @bind-Value="_model.Categoria" @bind-Value:after="CargarLugares">
             <option value="">-- Selecciona --</option>
@@ -109,54 +115,7 @@ else if (_cargado)
     </div>
 </EditForm>
 
-<h5>Mis ponencias registradas</h5>
-<p><a href="/mi-presentacion">Ver mi hora y sede</a></p>
-<table class="table table-striped">
-    <thead>
-        <tr><th>Título</th><th>Categoría</th><th>Sede y horario</th><th>Estado</th><th>PDF</th><th></th></tr>
-    </thead>
-    <tbody>
-        @foreach (var p in _lista)
-        {
-            <tr>
-                <td>@p.Titulo</td>
-                <td>@p.Categoria</td>
-                <td>
-                    @if (p.SlotIndex.HasValue)
-                    {
-                        <span>@p.SedeAsignada<br />@p.FechaPresentacion?.ToString("dd/MM/yyyy") · @p.HoraInicio - @p.HoraFin</span>
-                    }
-                    else if (Pagado(p))
-                    {
-                        <small class="text-muted">Horario por definir</small>
-                    }
-                    else
-                    {
-                        <a href="/mi-pago">Pendiente de pago</a>
-                    }
-                </td>
-                <td><span class="badge @EstadoPonencia.Badge(p.Estado)">@EstadoPonencia.Etiqueta(p.Estado)</span></td>
-                <td>
-                    @if (!string.IsNullOrEmpty(p.ArchivoPdfUrl))
-                    {
-                        <a href="@p.ArchivoPdfUrl" target="_blank">Ver</a>
-                    }
-                </td>
-                <td>
-                    @if (p.Estado == EstadoPonencia.Recibida)
-                    {
-                        <button class="btn btn-sm btn-outline-primary" @onclick="() => Editar(p)">Editar</button>
-                        <button class="btn btn-sm btn-outline-danger" @onclick="() => Eliminar(p)">Eliminar</button>
-                    }
-                    else
-                    {
-                        <small class="text-muted">Bloqueada (ya revisada)</small>
-                    }
-                </td>
-            </tr>
-        }
-    </tbody>
-</table>
+<p><a href="/ponencias-registradas">Ver mis ponencias registradas</a></p>
 
 @code {
     List<Ponencia> _lista = new();
@@ -171,6 +130,12 @@ else if (_cargado)
     List<string> _categorias = new();
     LugaresCategoria? _lugares;
 
+    [SupplyParameterFromQuery(Name = "congreso")]
+    public string? CongresoId { get; set; }
+    
+    [SupplyParameterFromQuery(Name = "editar")]
+    public string? EditarId { get; set; }
+
 
     IEnumerable<string> CategoriasOpciones =>
         string.IsNullOrWhiteSpace(_model.Categoria)
@@ -184,24 +149,41 @@ else if (_cargado)
     protected override async Task OnInitializedAsync()
     {
         _ponenteActual = await PonenteActualSvc.GetAsync();
-        _congreso = await CongresoSvc.GetAsync();
+
+        _congreso = await CongresoSvc.GetAsync(); 
+
+        if (!string.IsNullOrWhiteSpace(CongresoId))
+        {
+            var todos = await CongresoSvc.GetTodosAsync();
+            var elegido = todos.FirstOrDefault(c => c.Id.ToString() == CongresoId);
+            if (elegido != null) _congreso = elegido;
+        }
+
         _categorias = _congreso.Categorias;
 
         await CargarPonencias();
         if (_ponenteActual is not null)
             _pagos = await PagosSvc.GetByParticipanteAsync(_ponenteActual.Id);
         _cargado = true;
+
+        if (!string.IsNullOrWhiteSpace(EditarId))
+        {
+            var p = _lista.FirstOrDefault(x => x.Id == EditarId && x.Estado == EstadoPonencia.Recibida);
+            if (p != null) await Editar(p);
+        }
     }
 
-    async Task CargarLugares() =>
-        _lugares = string.IsNullOrWhiteSpace(_model.Categoria)
-            ? null
-            : await ProgramaSvc.LugaresAsync(_model.Categoria);
+   async Task CargarLugares() =>
+    _lugares = string.IsNullOrWhiteSpace(_model.Categoria)
+        ? null
+        : await ProgramaSvc.LugaresAsync(_congreso.Id, _model.Categoria);
 
     async Task CargarPonencias() =>
         _lista = IdPonenteActivo is null ? new() : await PonenciasSvc.GetByPonenteAsync(IdPonenteActivo);
 
-    bool Pagado(Ponencia p) => _pagos.Any(x => x.IdPonencia == p.Id && x.EstadoPago == EstadoPago.Confirmado);
+    bool Pagado(Ponencia p) => _pagos.Any(x =>
+    x.EstadoPago == EstadoPago.Confirmado
+    && (x.IdPonencia == p.Id || string.IsNullOrWhiteSpace(x.IdPonencia)));
 
     void Nuevo() { _model = new(); _pdf = null; _editando = false; _error = null; _lugares = null; }
 
@@ -215,6 +197,7 @@ else if (_cargado)
             Titulo = p.Titulo,
             Resumen = p.Resumen,
             Categoria = p.Categoria,
+            Coautores = p.Coautores,
             ArchivoPdfUrl = p.ArchivoPdfUrl,
             Estado = p.Estado
         };
@@ -233,6 +216,7 @@ else if (_cargado)
             if (!_editando && _pdf is null) { _error = "Adjunta el archivo PDF de la ponencia."; return; }
 
             _model.IdPonente = IdPonenteActivo;
+            if (!_editando) _model.IdCongreso = _congreso.Id;  
 
             if (_pdf != null)
             {
@@ -256,7 +240,7 @@ else if (_cargado)
         }
         catch (Exception ex)
         {
-            if (nuevoPdf != null) { Pdfs.Delete(nuevoPdf); _model.ArchivoPdfUrl = anterior ?? ""; }
+            if (nuevoPdf != null) { Pdfs.Delete(nuevoPdf); _model.ArchivoPdfUrl = anterior ?? ""; } 
             _error = ex.Message;
         }
     }

@@ -1,0 +1,109 @@
+﻿@page "/ponencias-registradas"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "ponente,ambos")]
+@using prueba.Data
+@using prueba.Services
+@inject IPonenciasCrudService PonenciasSvc
+@inject IPonenteActualService PonenteActualSvc
+@inject IPdfStorageService Pdfs
+@inject IPagosService PagosSvc
+
+<h3>Mis ponencias registradas</h3>
+<p>
+    <a href="/ponencias">Registrar nueva ponencia</a> ·
+    <a href="/mi-presentacion">Ver mi hora y sede</a>
+</p>
+
+@if (_error != null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+<table class="table table-striped">
+    <thead>
+        <tr><th>Título</th><th>Categoría</th><th>Sede y horario</th><th>Estado</th><th>PDF</th><th></th></tr>
+    </thead>
+    <tbody>
+        @foreach (var p in _lista)
+        {
+            <tr>
+                <td>@p.Titulo</td>
+                <td>@p.Categoria</td>
+                <td>
+                    @if (p.SlotIndex.HasValue)
+                    {
+                        <span>@p.SedeAsignada<br />@p.FechaPresentacion?.ToString("dd/MM/yyyy") · @p.HoraInicio - @p.HoraFin</span>
+                    }
+                    else if (Pagado(p))
+                    {
+                        <small class="text-muted">Horario por definir</small>
+                    }
+                    else
+                    {
+                        <a href="/mi-pago">Pendiente de pago</a>
+                    }
+                </td>
+                <td><span class="badge @EstadoPonencia.Badge(p.Estado)">@EstadoPonencia.Etiqueta(p.Estado)</span></td>
+                <td>
+                    @if (!string.IsNullOrEmpty(p.ArchivoPdfUrl))
+                    {
+                        <a href="@p.ArchivoPdfUrl" target="_blank">Ver</a>
+                    }
+                </td>
+                <td>
+                    @if (p.Estado == EstadoPonencia.Recibida)
+                    {
+                        <a class="btn btn-sm btn-outline-primary"
+                           href="/ponencias?editar=@p.Id&congreso=@p.IdCongreso">Editar</a>
+                        <button class="btn btn-sm btn-outline-danger" @onclick="() => Eliminar(p)">Eliminar</button>
+                    }
+                    else
+                    {
+                        <small class="text-muted">Bloqueada (ya revisada)</small>
+                    }
+
+                    @if (p.FechaPresentacion.HasValue && p.FechaPresentacion.Value.Date <= DateTime.Today)
+                    {
+                        <a class="btn btn-sm btn-outline-success" href="/constancia/@p.Id">Constancia</a>
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    List<Ponencia> _lista = new();
+    List<Pago> _pagos = new();
+    Participante? _ponenteActual;
+    string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _ponenteActual = await PonenteActualSvc.GetAsync();
+        await CargarPonencias();
+        if (_ponenteActual is not null)
+            _pagos = await PagosSvc.GetByParticipanteAsync(_ponenteActual.Id);
+    }
+
+    async Task CargarPonencias()
+    {
+        var id = _ponenteActual?.Ponente?.IdPonente;
+        _lista = id is null ? new() : await PonenciasSvc.GetByPonenteAsync(id);
+    }
+
+    bool Pagado(Ponencia p) => _pagos.Any(x =>
+        x.EstadoPago == EstadoPago.Confirmado
+        && (x.IdPonencia == p.Id || string.IsNullOrWhiteSpace(x.IdPonencia)));
+
+    async Task Eliminar(Ponencia p)
+    {
+        try
+        {
+            await PonenciasSvc.DeleteAsync(p.Id, p.IdPonente);
+            Pdfs.Delete(p.ArchivoPdfUrl);
+            await CargarPonencias();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+}

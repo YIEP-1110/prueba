@@ -16,6 +16,7 @@ public interface IPonenciasCrudService
     Task CambiarEstadoAsync(string id, string idPonente, string nuevoEstado, string? observaciones);
 
     Task DeleteAsync(string id, string idPonente);
+
 }
 
 public class PonenciasCrudService : IPonenciasCrudService
@@ -59,24 +60,27 @@ public class PonenciasCrudService : IPonenciasCrudService
         }
     }
 
-    private async Task ValidarCategoriaAsync(string? categoria)
+    private async Task ValidarCategoriaAsync(string idCongreso, string? categoria)
     {
         if (string.IsNullOrWhiteSpace(categoria))
             throw new InvalidOperationException("Selecciona una categoría.");
 
-        var c = await _congreso.GetAsync();
+        var c = await _congreso.GetPorIdAsync(idCongreso)
+            ?? throw new InvalidOperationException("El congreso no existe.");
         if (!c.Categorias.Any(x => string.Equals(x, categoria, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("La categoría no está entre las definidas para el congreso.");
     }
 
-    private async Task ValidarLugarAsync(string categoria, string? excluirId)
+    private async Task ValidarLugarAsync(string idCongreso, string categoria, string? excluirId)
     {
-        var c = await _congreso.GetAsync();
+        var c = await _congreso.GetPorIdAsync(idCongreso)
+            ?? throw new InvalidOperationException("El congreso no existe.");
         var capacidad = c.HorarioDe(categoria)?.Capacidad() ?? 0;
-        if (capacidad <= 0) return;  
+        if (capacidad <= 0) return;
 
         var ocupados = (await GetAllAsync()).Count(x =>
             x.Id != excluirId
+            && x.IdCongreso == idCongreso
             && string.Equals(x.Categoria, categoria, StringComparison.OrdinalIgnoreCase)
             && x.Estado != EstadoPonencia.Rechazada);
 
@@ -89,8 +93,8 @@ public class PonenciasCrudService : IPonenciasCrudService
         if (string.IsNullOrWhiteSpace(p.IdPonente))
             throw new InvalidOperationException("La ponencia debe pertenecer a un ponente.");
 
-        await ValidarCategoriaAsync(p.Categoria);
-        await ValidarLugarAsync(p.Categoria, null);
+        await ValidarCategoriaAsync(p.IdCongreso, p.Categoria);
+        await ValidarLugarAsync(p.IdCongreso, p.Categoria, null);
 
         p.Estado = EstadoPonencia.Recibida;
         p.Observaciones = "";
@@ -112,14 +116,15 @@ public class PonenciasCrudService : IPonenciasCrudService
         var cambioCategoria = !string.Equals(actual.Categoria, p.Categoria, StringComparison.OrdinalIgnoreCase);
         if (cambioCategoria)
         {
-            await ValidarCategoriaAsync(p.Categoria);
-            await ValidarLugarAsync(p.Categoria, actual.Id);
+            await ValidarCategoriaAsync(actual.IdCongreso, p.Categoria);
+            await ValidarLugarAsync(actual.IdCongreso, p.Categoria, actual.Id);
             actual.LimpiarHorario();  
         }
 
         actual.Titulo = p.Titulo;
         actual.Resumen = p.Resumen;
         actual.Categoria = p.Categoria;
+        actual.Coautores = p.Coautores?.Trim() ?? "";
         actual.ArchivoPdfUrl = p.ArchivoPdfUrl;
 
         await _container.ReplaceItemAsync(actual, actual.Id, new PartitionKey(actual.IdPonente));

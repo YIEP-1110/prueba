@@ -120,8 +120,9 @@ else
     string? _error;
 
     string? IdPonenteActivo => _ponenteActual?.Ponente?.IdPonente;
-    bool Pagado(Ponencia p) => _pagos.Any(x => x.IdPonencia == p.Id && x.EstadoPago == EstadoPago.Confirmado);
-    IEnumerable<Ponencia> Filtradas => _lista.Where(p => string.IsNullOrWhiteSpace(_busqueda)
+    bool Pagado(Ponencia p) => _pagos.Any(x =>
+        x.EstadoPago == EstadoPago.Confirmado
+        && (x.IdPonencia == p.Id || string.IsNullOrWhiteSpace(x.IdPonencia))); IEnumerable<Ponencia> Filtradas => _lista.Where(p => string.IsNullOrWhiteSpace(_busqueda)
         || p.Titulo.Contains(_busqueda, StringComparison.OrdinalIgnoreCase)
         || p.Categoria.Contains(_busqueda, StringComparison.OrdinalIgnoreCase)
         || EstadoPonencia.Etiqueta(p.Estado).Contains(_busqueda, StringComparison.OrdinalIgnoreCase));

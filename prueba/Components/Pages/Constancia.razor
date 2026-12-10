@@ -1,0 +1,96 @@
+﻿@page "/constancia/{IdPonencia}"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "ponente,ambos")]
+@using prueba.Data
+@using prueba.Services
+@using QuestPDF.Fluent
+@using QuestPDF.Helpers
+@using QuestPDF.Infrastructure
+@inject IPonenciasCrudService PonenciasSvc
+@inject IPonenteActualService PonenteActualSvc
+@inject ICongresoService CongresoSvc
+
+<PageTitle>Constancia</PageTitle>
+
+@if (_error != null)
+{
+    <div class="alert alert-warning">@_error</div>
+}
+else if (_pdfBase64 != "")
+{
+    <div class="card card-body">
+        <h3>Descarga tu constancia</h3>
+        <a class="btn btn-success mb-2" download="constancia.pdf"
+           href="data:application/pdf;base64,@_pdfBase64">Descargar constancia (PDF)</a>
+        <iframe src="data:application/pdf;base64,@_pdfBase64"
+                style="width:100%; height:600px; border:1px solid #ccc;"></iframe>
+    </div>
+}
+
+@code {
+    [Parameter] public string IdPonencia { get; set; } = "";
+
+    private string? _error;
+    private string _pdfBase64 = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        QuestPDF.Settings.License = LicenseType.Community;
+
+        var ponente = await PonenteActualSvc.GetAsync();
+        if (ponente?.Ponente is null) { _error = "Completa primero tus datos de ponente."; return; }
+
+        var ponencia = await PonenciasSvc.GetAsync(IdPonencia, ponente.Ponente.IdPonente);
+        if (ponencia == null) { _error = "Ponencia no encontrada."; return; }
+
+        if (ponencia.FechaPresentacion == null || ponencia.FechaPresentacion.Value.Date > DateTime.Today)
+        {
+            _error = "La constancia estará disponible después de tu presentación.";
+            return;
+        }
+
+        var congreso = (!string.IsNullOrWhiteSpace(ponencia.IdCongreso)
+            ? await CongresoSvc.GetPorIdAsync(ponencia.IdCongreso)
+            : null) ?? await CongresoSvc.GetAsync();
+
+        var nombres = new List<string>
+        {
+            $"{ponente.Nombre} {ponente.Apellido_paterno} {ponente.Apellido_materno}".Trim()
+        };
+        nombres.AddRange((ponencia.Coautores ?? "")
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim())
+            .Where(x => x != ""));
+
+        string titulo = ponencia.Titulo;
+        string nombreCongreso = congreso.Titulo;
+        string fecha = ponencia.FechaPresentacion.Value.ToString("dd/MM/yyyy");
+
+        byte[] pdf = Document.Create(doc =>
+        {
+            doc.Page(page =>
+            {
+                page.Size(PageSizes.Letter.Landscape());
+                page.Margin(30);
+
+                page.Content().Border(3).BorderColor(Colors.Blue.Darken3).Padding(30).Column(col =>
+                {
+                    col.Item().AlignCenter().Text("CONSTANCIA").Bold().FontSize(36).FontColor(Colors.Blue.Darken3);
+                    col.Item().PaddingTop(20).AlignCenter().Text("Se otorga la presente a:").FontSize(16);
+
+                    foreach (var n in nombres)
+                        col.Item().PaddingTop(8).AlignCenter().Text(n).Bold().FontSize(22);
+
+                    col.Item().PaddingTop(20).AlignCenter()
+                        .Text($"por su participación como ponente(s) con la ponencia «{titulo}» en el congreso {nombreCongreso}.")
+                        .FontSize(14);
+
+                    col.Item().PaddingTop(20).AlignCenter()
+                        .Text($"Fecha de presentación: {fecha}").FontSize(14);
+                });
+            });
+        }).GeneratePdf();
+
+        _pdfBase64 = Convert.ToBase64String(pdf);
+    }
+}

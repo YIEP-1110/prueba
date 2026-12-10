@@ -67,13 +67,7 @@ else
         </div>
     </div>
 
-    @if (!EsPrincipal)
-    {
-        <div class="alert alert-info">
-            Puedes configurar las categorías, sedes y horarios de este congreso. El registro de ponencias
-            todavía no está habilitado para congresos adicionales: por ahora solo funciona en el congreso principal.
-        </div>
-    }
+ 
 
     <EditForm Model="_datos" OnValidSubmit="GuardarDatos" class="card card-body mb-4">
         <DataAnnotationsValidator />

@@ -1,4 +1,5 @@
-﻿using prueba.Data;
+﻿using prueba.Components.Pages;
+using prueba.Data;
 
 namespace prueba.Services;
 
@@ -13,14 +14,14 @@ public interface IProgramaService
 {
     Task<ResumenSync> SincronizarAsync();
 
-    Task<LugaresCategoria> LugaresAsync(string categoria);
+    Task<LugaresCategoria> LugaresAsync(string idCongreso, string categoria);
 
     Task<IReadOnlyList<Actividad>> SincronizarActividadesAsync();
 }
 
 public class ProgramaService : IProgramaService
 {
-    private static readonly SemaphoreSlim Candado = new(1, 1);   
+    private static readonly SemaphoreSlim Candado = new(1, 1);
 
     private readonly ICongresoService _congreso;
     private readonly IPonenciasCrudService _ponencias;
@@ -41,12 +42,14 @@ public class ProgramaService : IProgramaService
     private static bool Igual(string? a, string? b) =>
         string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    public async Task<LugaresCategoria> LugaresAsync(string categoria)
+    public async Task<LugaresCategoria> LugaresAsync(string idCongreso, string categoria)
     {
-        var c = await _congreso.GetAsync();
+        var c = await _congreso.GetPorIdAsync(idCongreso) ?? new Congreso();
         var capacidad = c.HorarioDe(categoria)?.Capacidad() ?? 0;
         var ocupados = (await _ponencias.GetAllAsync())
-            .Count(p => Igual(p.Categoria, categoria) && p.Estado != EstadoPonencia.Rechazada);
+            .Count(p => p.IdCongreso == idCongreso
+                        && Igual(p.Categoria, categoria)
+                        && p.Estado != EstadoPonencia.Rechazada);
         return new LugaresCategoria(capacidad, ocupados);
     }
 
@@ -120,7 +123,10 @@ public class ProgramaService : IProgramaService
         await Candado.WaitAsync();
         try
         {
-            var congreso = await _congreso.GetAsync();
+            var congresos = (await _congreso.GetTodosAsync()).ToDictionary(c => c.Id);
+            if (!congresos.ContainsKey("congreso"))
+                congresos["congreso"] = await _congreso.GetAsync();
+
             var ponencias = await _ponencias.GetAllAsync();
             var confirmados = (await _pagos.GetAllAsync())
                 .Where(x => x.EstadoPago == EstadoPago.Confirmado).ToList();
@@ -158,7 +164,8 @@ public class ProgramaService : IProgramaService
 
             foreach (var p in ponencias.Where(x => x.SlotIndex.HasValue).ToList())
             {
-                var h = congreso.HorarioDe(p.Categoria);
+                var congreso = congresos.GetValueOrDefault(p.IdCongreso);
+                var h = congreso?.HorarioDe(p.Categoria);
                 var vigente = p.Estado != EstadoPonencia.Rechazada
                               && h is not null && h.Fecha.HasValue
                               && p.SlotIndex!.Value < h.Capacidad()
@@ -170,7 +177,7 @@ public class ProgramaService : IProgramaService
                     p.LimpiarHorario();
                     await _ponencias.GuardarAsync(p);
                 }
-                else if (Aplicar(p, congreso, h!))
+                else if (Aplicar(p, congreso!, h!))
                 {
                     await _ponencias.GuardarAsync(p);
                 }
@@ -188,11 +195,14 @@ public class ProgramaService : IProgramaService
 
             foreach (var p in pendientes)
             {
-                var h = congreso.HorarioDe(p.Categoria);
-                if (h is null || !h.Fecha.HasValue || h.Capacidad() < 1) { sinLugar++; continue; }
+                var congreso = congresos.GetValueOrDefault(p.IdCongreso);
+                var h = congreso?.HorarioDe(p.Categoria);
+                if (congreso is null || h is null || !h.Fecha.HasValue || h.Capacidad() < 1) { sinLugar++; continue; }
 
                 var usados = ponencias
-                    .Where(x => x.SlotIndex.HasValue && Igual(x.Categoria, p.Categoria))
+                    .Where(x => x.SlotIndex.HasValue
+                                && x.IdCongreso == p.IdCongreso
+                                && Igual(x.Categoria, p.Categoria))
                     .Select(x => x.SlotIndex!.Value).ToHashSet();
 
                 var idx = Enumerable.Range(0, h.Capacidad()).FirstOrDefault(i => !usados.Contains(i), -1);
