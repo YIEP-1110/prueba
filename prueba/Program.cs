@@ -133,6 +133,22 @@ app.MapPost("/account/login", async (HttpRequest request, IUsuariosService usuar
     return Results.Redirect(tieneDatos ? "/congresos" : "/mi-participante");
 });
 
+app.MapPost("/account/register", async (HttpRequest request, IUsuariosService usuarios,
+    HttpContext http, IAntiforgery antiforgery) =>
+{
+    await antiforgery.ValidateRequestAsync(http);
+    var form = await request.ReadFormAsync();
+    var resultado = await usuarios.RegistrarParticipanteAsync(
+        form["correo"].ToString(),
+        form["contraseña"].ToString(),
+        form["rol"].ToString());
+
+    if (!resultado.Creado)
+        return Results.Redirect($"/registro?error={Uri.EscapeDataString(resultado.Error ?? "No se pudo completar el registro.")}");
+
+    return Results.Redirect("/login?registro=true");
+});
+
 app.MapPost("/account/logout", async (HttpContext http, IAntiforgery antiforgery) =>
 {
     await antiforgery.ValidateRequestAsync(http);
